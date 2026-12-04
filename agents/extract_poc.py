@@ -1,5 +1,6 @@
 import json
 import os
+import sys
 
 from dotenv import load_dotenv
 from groq import Groq
@@ -8,7 +9,7 @@ from groq import Groq
 load_dotenv()
 client = Groq(api_key=os.getenv("GROQ_API_KEY"))
 
-# A made-up scholarship page, just for testing
+# Used only when no file path is given (a made-up scholarship page)
 SAMPLE_TEXT = """
 National Merit Scholarship 2027
 Open to Indian students currently in their final year of engineering.
@@ -38,6 +39,27 @@ def extract_opportunity(page_text):
     return json.loads(response.choices[0].message.content)
 
 
+def read_text_file(path):
+    with open(path, "r", encoding="utf-8") as f:
+        return f.read()
+
+
 if __name__ == "__main__":
-    result = extract_opportunity(SAMPLE_TEXT)
+    # sys.argv is the list of words typed after "python". Index 1 is the first extra word.
+    if len(sys.argv) > 1:
+        file_path = sys.argv[1]
+        try:
+            page_text = read_text_file(file_path)
+        except FileNotFoundError:
+            print(f"Error: file not found: {file_path}")
+            sys.exit(1)
+    else:
+        page_text = SAMPLE_TEXT
+
+    try:
+        result = extract_opportunity(page_text)
+    except json.JSONDecodeError:
+        print("Error: the model did not return valid JSON. Try running again.")
+        sys.exit(1)
+
     print(json.dumps(result, indent=2))
