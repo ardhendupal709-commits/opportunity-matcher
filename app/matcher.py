@@ -1,0 +1,67 @@
+# Rule-based matcher, version 2.
+# Opportunity fields match the Supabase "opportunities" table
+# (title, category, organization, description, eligibility, deadline, link).
+# "rules" is an extra hand-written dictionary for now, because the real
+# "eligibility" column is free text that a computer can't check directly.
+from datetime import date
+
+
+def check_match(profile, opp, today=None):
+    today = today or date.today()
+    failed, passed, unclear = [], [], []
+
+    # Rule 1: has the deadline passed?
+    deadline = opp.get("deadline")
+    if deadline is None:
+        unclear.append("deadline not listed")
+    elif date.fromisoformat(deadline) < today:
+        failed.append("deadline passed on " + deadline)
+    else:
+        passed.append("deadline still open")
+
+    rules = opp.get("rules")
+    if not rules:
+        unclear.append("no rules written, read the eligibility text")
+        rules = {}
+
+    # Rules where the student's value must be in an allowed list
+    for rule, key, label in [("years", "year", "year"),
+                             ("states", "state", "state"),
+                             ("genders", "gender", "gender")]:
+        if rule in rules:
+            value = profile.get(key)
+            if value is None:
+                unclear.append("student " + label + " not given")
+            elif value in rules[rule]:
+                passed.append(label + " fits")
+            else:
+                failed.append(label + " does not fit")
+
+    # Rules with a minimum or maximum number
+    for rule, key, label, kind in [("min_cgpa", "cgpa", "CGPA", "min"),
+                                   ("max_income", "family_income", "family income", "max"),
+                                   ("max_age", "age", "age", "max"),
+                                   ("max_experience", "experience_years", "experience", "max")]:
+        if rule in rules:
+            value = profile.get(key)
+            if value is None:
+                unclear.append("student " + label + " not given")
+            elif (kind == "min" and value < rules[rule]) or (kind == "max" and value > rules[rule]):
+                failed.append(label + " does not fit")
+            else:
+                passed.append(label + " fits")
+
+    # Rule: a required skill
+    if "skill" in rules:
+        if rules["skill"] in profile.get("skills", []):
+            passed.append("has skill " + rules["skill"])
+        else:
+            failed.append("missing skill " + rules["skill"])
+
+    if failed:
+        status = "NOT ELIGIBLE"
+    elif unclear:
+        status = "CHECK MANUALLY"
+    else:
+        status = "ELIGIBLE"
+    return status, failed, passed, unclear
