@@ -4,7 +4,8 @@
 # "rules" is an extra hand-written dictionary for now, because the real
 # "eligibility" column is free text that a computer can't check directly.
 from datetime import date
-
+KNOWN_RULES = {"years", "states", "genders", "min_cgpa", "max_income",
+               "max_age", "max_experience", "skill"}
 
 def check_match(profile, opp, today=None):
     today = today or date.today()
@@ -23,6 +24,9 @@ def check_match(profile, opp, today=None):
     if not rules:
         unclear.append("no rules written, read the eligibility text")
         rules = {}
+    unknown = [k for k in rules if k not in KNOWN_RULES]
+    if unknown:
+        unclear.append("unknown rule keys: " + ", ".join(unknown))
 
     # Rules where the student's value must be in an allowed list
     for rule, key, label in [("years", "year", "year"),
