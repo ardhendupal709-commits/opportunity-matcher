@@ -42,6 +42,8 @@ def check_match(profile, opp, today=None):
                 failed.append(label + " does not fit")
 
     # Rules with a minimum or maximum number
+    # Units: max_income and the student's family_income are in rupees per year
+    # (8 lakh = 800000). CGPA is on a 10-point scale.
     for rule, key, label, kind in [("min_cgpa", "cgpa", "CGPA", "min"),
                                    ("max_income", "family_income", "family income", "max"),
                                    ("max_age", "age", "age", "max"),
