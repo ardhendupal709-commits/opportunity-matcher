@@ -28,7 +28,7 @@ row = {
     "category": "scholarship",
     "organization": "Test Org",
     "eligibility": "Final-year students",
-    "deadline": "2026-12-31",
+    "deadline": "2027-06-30",
     "link": "https://example.com/test-scholarship",
     "source": "manual test",
 }
