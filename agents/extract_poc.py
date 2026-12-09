@@ -39,6 +39,7 @@ Rules:
 3. If a name is written inside quotation marks in the text, leave the quotation marks out.
 4. If there is no scheme, reply {"names": []}.
 5. Never invent a scheme.
+6. If the text uses several names for the SAME scheme, list it ONLY ONCE, using the longest full name written in the text. This applies only to: a short form in brackets that is just an abbreviation (for example "(PMSS)"), an abbreviation written alone (for example "PMSS"), or the same words with "PM" instead of "Prime Minister". But if one name has an extra bracketed part that describes a type of the scheme (for example "(Merit Based Scheme)"), it is a DIFFERENT scheme from the same name without that part. List both.
 """
 
 # Step 2: get the details of ONE scheme
@@ -73,9 +74,17 @@ def ask_model(system_prompt, user_text):
     return json.loads(response.choices[0].message.content)
 
 
+# Different dash and quote characters are treated as the plain ones when comparing text
+CHAR_MAP = str.maketrans({
+    "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u2014": "-", "\u2212": "-",
+    "\u2018": "'", "\u2019": "'", "\u201b": "'", "\u00b4": "'", "`": "'",
+    "\u201c": '"', "\u201d": '"',
+})
+
+
 def normalize(text):
-    # Lowercase and collapse extra spaces, so names can be compared with the page text
-    return " ".join(text.split()).lower()
+    # Same dash/quote style, one space between words, lowercase, so names can be compared with the page text
+    return " ".join(text.translate(CHAR_MAP).split()).lower()
 
 
 def clean_text(value):
@@ -212,8 +221,9 @@ def find_scheme_names(page_text):
         if normalize(name) not in clean_page:
             print(f"Warning: skipped a name that is not in the text: {name}", file=sys.stderr)
             continue
-        if name not in result:
-            result.append(name)
+        if normalize(name) in [normalize(r) for r in result]:
+            continue
+        result.append(name)
     return result
 
 
