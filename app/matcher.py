@@ -36,7 +36,7 @@ def check_match(profile, opp, today=None):
             value = profile.get(key)
             if value is None:
                 unclear.append("student " + label + " not given")
-            elif value in rules[rule]:
+            elif str(value).lower() in [str(v).lower() for v in rules[rule]]:
                 passed.append(label + " fits")
             else:
                 failed.append(label + " does not fit")
@@ -59,7 +59,7 @@ def check_match(profile, opp, today=None):
 
     # Rule: a required skill
     if "skill" in rules:
-        if rules["skill"] in profile.get("skills", []):
+        if str(rules["skill"]).lower() in [str(s).lower() for s in profile.get("skills", [])]:
             passed.append("has skill " + rules["skill"])
         else:
             failed.append("missing skill " + rules["skill"])
