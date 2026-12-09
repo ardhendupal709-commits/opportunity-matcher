@@ -18,3 +18,7 @@ t(r("genders", ["female"], q5), q5, {"genders": ["female"]})
 t(r("caste", ["obc"], "OBC students"), "OBC students", {})
 t(r("max_age", 25, "Age below 25 years"), q1, {})
 t([], q1, {})
+q6 = "Open to students from Rajasthan and Karnataka only"
+t(r("states", ["rajasthan", "Karnataka"], q6), q6, {"states": ["Rajasthan", "Karnataka"]})
+q7 = "Students domiciled in JAMMU AND KASHMIR"
+t(r("states", ["Jammu and Kashmir"], q7), q7, {"states": ["Jammu and Kashmir"]})

@@ -56,7 +56,7 @@ Rules:
 6. eligibility_quotes: a list of pieces of text, each copied WORD FOR WORD from the page text, that say who can apply for this scheme, such as student category and state restrictions. Do not change, shorten or reword anything inside a piece. Do not copy text about application status (for example "open", "closed" or "renewal"). Do not copy rules that apply to all students or to the whole portal. If there is no such text, use an empty list [].
 7. link: a full web address (starting with http) written in the text that is specifically for applying to or reading about this scheme. Do not use general links of the portal, such as links to find a service centre or help page, or links that are not about this scheme. If there is none, use null.
 8. Never guess or invent anything. If you are unsure, use null or an empty list.
-9. rules: a list of objects {"key": ..., "value": ..., "quote": ...}. Add one ONLY when one of your eligibility_quotes clearly states it, and copy that piece WORD FOR WORD into "quote". Allowed keys, nothing else: min_cgpa (number), max_income (number, rupees per year, so 8 lakh is 800000), max_age (number), max_experience (number), years (list of numbers, only if the quote gives the number, for example "2nd year" is [2]), genders (list of lowercase words), states (list of lowercase state names where students CAN apply, never states that are excluded), skill (one lowercase skill). If no quote clearly states a rule, use [].
+9. rules: a list of objects {"key": ..., "value": ..., "quote": ...}. Add one ONLY when one of your eligibility_quotes clearly states it, and copy that piece WORD FOR WORD into "quote". Allowed keys, nothing else: min_cgpa (number), max_income (number, rupees per year, so 8 lakh is 800000), max_age (number), max_experience (number), years (list of numbers, only if the quote gives the number, for example "2nd year" is [2]), genders (list of lowercase words), states (list of state names with normal capitalisation, for example Rajasthan, where students CAN apply, never states that are excluded), skill (one lowercase skill). If no quote clearly states a rule, use [].
 """
 
 
@@ -217,6 +217,12 @@ def find_scheme_names(page_text):
     return result
 
 
+def fix_case(text):
+    # Normal capitalisation for names written in all capitals or all lowercase
+    if text.isupper() or text.islower():
+        return " ".join(w if w in ("and", "of") else w.capitalize() for w in text.lower().split())
+    return text
+
 NEG = re.compile(r"\b(not|except|excluding|exclude|other than|cannot|without|barring)\b")
 
 def clean_rules(items, eligibility):
@@ -235,7 +241,8 @@ def clean_rules(items, eligibility):
         key, value, quote = item.get("key"), item.get("value"), item.get("quote")
         if not isinstance(quote, str) or normalize(quote) not in elig:
             continue
-        q = normalize(quote).lower()
+        qo = normalize(quote)
+        q = qo.lower()
         nums = [float(n.replace(",", "")) for n in re.findall(r"\d[\d,]*\.?\d*", q)]
         ok = False
         if key in hint:
@@ -254,8 +261,10 @@ def clean_rules(items, eligibility):
                 ok = all(float(v) in nums for v in value) and not NEG.search(q)
         elif key in ("genders", "states"):
             if isinstance(value, list) and value and all(isinstance(v, str) and v.strip() for v in value):
-                value = [v.strip().lower() for v in value]
-                ok = all(re.search(r"\b" + re.escape(v) + r"\b", q) for v in value) and not NEG.search(q)
+                found = [re.search(r"\b" + re.escape(v.strip()) + r"\b", qo, re.I) for v in value]
+                if all(found) and not NEG.search(q):
+                    value = [v.strip().lower() for v in value] if key == "genders" else [fix_case(m.group(0)) for m in found]
+                    ok = True
         elif key == "skill":
             if isinstance(value, str) and value.strip():
                 value = value.strip().lower()
