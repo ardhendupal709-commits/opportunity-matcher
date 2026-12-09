@@ -11,7 +11,7 @@ SECRET_KEY = os.getenv("SUPABASE_SECRET_KEY")
 # Columns that exist in the opportunities table.
 # If the agent sends another field, add its column to Supabase and to this set.
 ALLOWED_COLUMNS = {
-    "title", "category", "organization", "eligibility", "deadline",
+    "title", "category", "organization", "description", "eligibility", "deadline",
     "deadline_note", "link", "source", "rules",
 }
 
