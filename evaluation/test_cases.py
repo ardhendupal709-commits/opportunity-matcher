@@ -70,3 +70,15 @@ CASES += [
     {"name": "income exactly at maximum", "profile": {"family_income": 800000},
      "opp": {"deadline": D, "rules": {"max_income": 800000}}, "expected": "ELIGIBLE"},
 ]
+
+
+CASES += [
+    {"name": "state in different capitalisation",
+     "profile": {"state": "Rajasthan"},
+     "opp": {"deadline": "2027-06-30", "rules": {"states": ["rajasthan"]}},
+     "expected": "ELIGIBLE"},
+    {"name": "skill in different capitalisation",
+     "profile": {"skills": ["python"]},
+     "opp": {"deadline": "2027-06-30", "rules": {"skill": "Python"}},
+     "expected": "ELIGIBLE"},
+]
