@@ -1,15 +1,22 @@
 import json
 import os
 import sys
+from datetime import datetime
 
 from dotenv import load_dotenv
-from groq import Groq
+from groq import Groq, RateLimitError
 
 # Read GROQ_API_KEY from the .env file
 load_dotenv()
 client = Groq(api_key=os.getenv("GROQ_API_KEY"))
 
 MODEL = "openai/gpt-oss-120b"
+
+# The category words used in the database table (see backend/README.md)
+ALLOWED_CATEGORIES = ["scholarship", "scheme", "internship", "job"]
+
+# A description must not talk about application status. If it does, we drop it
+STATUS_PHRASES = ["now open", "currently open", "open for", "fresh application", "renewal", "closed", "last date"]
 
 # Used only when no file path is given (a made-up scholarship page)
 SAMPLE_TEXT = """
@@ -37,14 +44,17 @@ Rules:
 DETAILS_PROMPT = """You extract details about ONE scholarship scheme from page text.
 The user message gives the scheme name first, then the page text.
 Reply ONLY with a JSON object in exactly this shape:
-{"deadline": ..., "eligibility": ..., "link": ...}
+{"category": ..., "description_quotes": [...], "deadline": ..., "deadline_quote": ..., "eligibility_quotes": [...], "link": ...}
 
 Rules:
 1. Use only information about this exact scheme. Other schemes can have similar names (for example the same name with "(Merit Based Scheme)" added). They are different schemes, so do not use their information.
-2. deadline: the last date for STUDENTS to apply (fresh or renewal), written as YYYY-MM-DD. If one sentence gives the student closing date for several schemes, use that date for each of them. Never use institute or verification dates. If the text gives no student date for this scheme, use null.
-3. eligibility: everything the text says about who can apply for this scheme, such as student category and state restrictions. Stay close to the wording of the text and do not swap words for similar ones (for example, do not change "belong to" into "residing in"). Do not put application status (for example "open", "closed" or "renewal") in eligibility. Keep names (such as state names) spelled exactly as written. If the text does not say, use null. Do not use general portal rules.
-4. 4. link: a full web address (starting with http) written in the text that is specifically for applying to or reading about this scheme. Do not use general links of the portal, such as links to find a service centre or help page, or links that are not about this scheme. If there is none, use null.
-5. Never guess or invent anything. If you are unsure, use null.
+2. category: exactly one of "scholarship", "scheme", "internship" or "job". Use "scholarship" for money support for studies. If you are unsure, use null.
+3. description_quotes: a list of at most 2 pieces of text, each copied WORD FOR WORD from the page text, that say what this scheme is for or what it gives. Never copy text about application status (such as open, closed, renewal or fresh applications). If there is no such text, use an empty list [].
+4. deadline: the last date for STUDENTS to apply (fresh or renewal), written as YYYY-MM-DD. If one sentence gives the student closing date for several schemes, use that date for each of them. Never use institute, verification or L2 dates. If the text gives no student date for this scheme, use null.
+5. deadline_quote: the short piece of text copied WORD FOR WORD from the page text that gives the student date, for example: Last date to submit applications by student is 30-11-2026. It must come from a sentence that names this exact scheme, including every part of its name such as "(Merit Based Scheme)". Copy only the words about the student date, never words about institutes or verification. If deadline is null, use null.
+6. eligibility_quotes: a list of pieces of text, each copied WORD FOR WORD from the page text, that say who can apply for this scheme, such as student category and state restrictions. Do not change, shorten or reword anything inside a piece. Do not copy text about application status (for example "open", "closed" or "renewal"). Do not copy rules that apply to all students or to the whole portal. If there is no such text, use an empty list [].
+7. link: a full web address (starting with http) written in the text that is specifically for applying to or reading about this scheme. Do not use general links of the portal, such as links to find a service centre or help page, or links that are not about this scheme. If there is none, use null.
+8. Never guess or invent anything. If you are unsure, use null or an empty list.
 """
 
 
@@ -66,6 +76,128 @@ def normalize(text):
     return " ".join(text.split()).lower()
 
 
+def clean_text(value):
+    # Keep only real, non-empty text. Anything else becomes None (null in JSON)
+    if isinstance(value, str) and value.strip():
+        # The model sometimes uses a special hyphen (\u2011). Use a normal hyphen instead
+        return value.replace("\u2011", "-").strip()
+    return None
+
+def clean_description(value):
+    # Same as clean_text, but a description that talks about application status becomes None
+    value = clean_text(value)
+    if value is None:
+        return None
+    lower = value.lower()
+    for phrase in STATUS_PHRASES:
+        if phrase in lower:
+            return None
+    return value
+
+def verified_text(quotes, page_text):
+    # Join only the quoted pieces that really appear in the page text word for word
+    if not isinstance(quotes, list):
+        return None
+    clean_page = normalize(page_text)
+    kept = []
+    for quote in quotes:
+        if not isinstance(quote, str) or not quote.strip():
+            continue
+        if normalize(quote) not in clean_page:
+            print(f"Warning: skipped text that is not in the page: {quote}", file=sys.stderr)
+            continue
+        quote = quote.strip().replace("\u2011", "-")
+        if quote not in kept:
+            kept.append(quote)
+    return " ".join(kept) if kept else None
+
+def verified_deadline(title, date_value, quote, page_text, all_names):
+    # A date is accepted only if the model shows the exact words from the page that contain it
+    def reject(reason):
+        print(f"Warning: deadline dropped for '{title[:40]}': {reason} | quote: {quote}", file=sys.stderr)
+        return None
+
+    if date_value is None:
+        return None  # the model found no date, nothing to check
+    date_value = clean_date(date_value)
+    if date_value is None:
+        return reject("the date is not a real YYYY-MM-DD date")
+    if not isinstance(quote, str) or not quote.strip():
+        return reject("no quote was given")
+    lower_quote = quote.lower()
+    # Dates for institutes or verification are not student deadlines
+    if "verification" in lower_quote or "institute" in lower_quote:
+        return reject("the quote mentions institute or verification")
+    # The date must really be written inside the quote, in one of the usual ways
+    d = datetime.strptime(date_value, "%Y-%m-%d")
+    written = [
+        d.strftime("%d-%m-%Y"),
+        d.strftime("%d/%m/%Y"),
+        d.strftime("%d.%m.%Y"),
+        f"{d.day} {d.strftime('%B')} {d.year}",
+        f"{d.day} {d.strftime('%b')} {d.year}",
+        f"{d.strftime('%B')} {d.day}, {d.year}",
+    ]
+    if not any(w.lower() in lower_quote for w in written):
+        return reject("the date is not written inside the quote")
+    # The quote must be on the page. With several schemes, its line must name this scheme
+    clean_quote = normalize(quote).replace('"', "")
+    clean_title = normalize(title)
+    # Longer names that contain this name, for example the same name plus "(Merit Based Scheme)"
+    longer_names = [normalize(n) for n in all_names if n != title and clean_title in normalize(n)]
+    found_quote = False
+    for line in page_text.splitlines():
+        clean_line = normalize(line).replace('"', "")
+        if clean_quote not in clean_line:
+            continue
+        found_quote = True
+        if len(all_names) > 1:
+            rest = clean_line
+            for longer in longer_names:
+                rest = rest.replace(longer, " ")
+            if clean_title not in rest:
+                continue
+        return date_value
+    if not found_quote:
+        return reject("the quote is not on the page word for word")
+    return reject("the quote's line does not name this scheme")
+
+
+def clean_date(value):
+    # The database column is a date, so only a real YYYY-MM-DD date is allowed
+    value = clean_text(value)
+    if value is None:
+        return None
+    try:
+        datetime.strptime(value, "%Y-%m-%d")
+    except ValueError:
+        return None
+    return value
+
+
+def clean_category(value):
+    # Only the four category words that the database table uses are allowed
+    value = clean_text(value)
+    if value is not None and value.lower() in ALLOWED_CATEGORIES:
+        return value.lower()
+    return None
+
+
+def clean_link(value):
+    # A link must be a web address
+    value = clean_text(value)
+    if value is not None and value.lower().startswith("http"):
+        return value
+    return None
+
+def verified_link(value, page_text):
+    # A link must be a web address that is really written in the page text
+    value = clean_link(value)
+    if value is None or value not in page_text:
+        return None
+    return value
+
+
 def find_scheme_names(page_text):
     data = ask_model(NAMES_PROMPT, page_text)
     names = data.get("names", []) if isinstance(data, dict) else []
@@ -83,22 +215,27 @@ def find_scheme_names(page_text):
     return result
 
 
-def extract_details(name, page_text):
+def extract_details(name, page_text, source, all_names):
     user_text = f"Scheme name: {name}\n\nPage text:\n{page_text}"
     data = ask_model(DETAILS_PROMPT, user_text)
     if not isinstance(data, dict):
         data = {}
+    # Same keys, in the same order, as the columns of the "opportunities" table
     return {
         "title": name,
-        "deadline": data.get("deadline"),
-        "eligibility": data.get("eligibility"),
-        "link": data.get("link"),
+        "category": clean_category(data.get("category")),
+        "organization": None,  # the page text does not name who offers a scheme, so left empty for now
+        "description": clean_description(verified_text(data.get("description_quotes"), page_text)),
+        "eligibility": verified_text(data.get("eligibility_quotes"), page_text),
+        "deadline": verified_deadline(name, data.get("deadline"), data.get("deadline_quote"), page_text, all_names),
+        "link": verified_link(data.get("link"), page_text),
+        "source": source,
     }
 
 
-def extract_opportunities(page_text):
+def extract_opportunities(page_text, source=None):
     names = find_scheme_names(page_text)
-    results = [extract_details(name, page_text) for name in names]
+    results = [extract_details(name, page_text, source, names) for name in names]
     # A link shared by several schemes is a general portal link, not a scheme's own link
     links = [r["link"] for r in results if r["link"]]
     for r in results:
@@ -114,9 +251,15 @@ def read_text_file(path):
 
 if __name__ == "__main__":
     # sys.argv is the list of words typed after "python". Index 1 is the first extra word.
+    # Usage: python agents/extract_poc.py <text file> [website address the text came from]
+    # Print in UTF-8, so special characters also work when the output is saved with ">"
+    sys.stdout.reconfigure(encoding="utf-8")
     from_file = len(sys.argv) > 1
+    source = None
     if from_file:
         file_path = sys.argv[1]
+        if len(sys.argv) > 2:
+            source = sys.argv[2]
         try:
             page_text = read_text_file(file_path)
         except FileNotFoundError:
@@ -126,9 +269,14 @@ if __name__ == "__main__":
         page_text = SAMPLE_TEXT
 
     try:
-        result = extract_opportunities(page_text)
+        result = extract_opportunities(page_text, source)
     except json.JSONDecodeError:
         print("Error: the model did not return valid JSON. Try running again.")
+        sys.exit(1)
+    
+    except RateLimitError as error:
+        print("Error: the Groq daily limit is used up. Wait a while and try again.")
+        print(f"Details: {error}")
         sys.exit(1)
 
     # ensure_ascii=False prints characters like the dash "–" normally instead of \u2013

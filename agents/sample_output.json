@@ -1,26 +1,42 @@
 [
   {
     "title": "PM-USP – Central Sector Scheme Of Scholarship For College And University Students (CSSS)",
-    "deadline": "2026-11-30",
+    "category": "scholarship",
+    "organization": null,
+    "description": null,
     "eligibility": null,
-    "link": null
+    "deadline": "2026-11-30",
+    "link": null,
+    "source": null
   },
   {
     "title": "PM YASASVI Central Sector Scheme Of Top Class Education In Schools For OBC, EBC And DNT Students",
+    "category": "scholarship",
+    "organization": null,
+    "description": null,
+    "eligibility": "Students who do not belong to Rajasthan, Keralam and Karnataka can submit their applications. Students from these three states (Rajasthan, Keralam and Karnataka) need to wait for some time more.",
     "deadline": null,
-    "eligibility": "OBC, EBC and DNT students who do not belong to Rajasthan, Keralam and Karnataka",
-    "link": null
+    "link": null,
+    "source": null
   },
   {
     "title": "PM-USP – Central Sector Scheme Of Scholarship For College And University Students (CSSS) (Merit Based Scheme)",
-    "deadline": "2026-10-31",
+    "category": "scholarship",
+    "organization": null,
+    "description": null,
     "eligibility": null,
-    "link": null
+    "deadline": "2026-10-31",
+    "link": null,
+    "source": null
   },
   {
     "title": "PM USP Special Scholarship Scheme For Jammu Kashmir And Ladakh (Merit Based Scheme)",
-    "deadline": "2026-10-31",
+    "category": "scholarship",
+    "organization": null,
+    "description": null,
     "eligibility": null,
-    "link": null
+    "deadline": "2026-10-31",
+    "link": null,
+    "source": null
   }
 ]
