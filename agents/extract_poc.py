@@ -1,3 +1,4 @@
+import re
 import json
 import os
 import sys
@@ -44,7 +45,7 @@ Rules:
 DETAILS_PROMPT = """You extract details about ONE scholarship scheme from page text.
 The user message gives the scheme name first, then the page text.
 Reply ONLY with a JSON object in exactly this shape:
-{"category": ..., "description_quotes": [...], "deadline": ..., "deadline_quote": ..., "eligibility_quotes": [...], "link": ...}
+{"category": ..., "description_quotes": [...], "deadline": ..., "deadline_quote": ..., "eligibility_quotes": [...], "rules": [...], "link": ...}
 
 Rules:
 1. Use only information about this exact scheme. Other schemes can have similar names (for example the same name with "(Merit Based Scheme)" added). They are different schemes, so do not use their information.
@@ -55,6 +56,7 @@ Rules:
 6. eligibility_quotes: a list of pieces of text, each copied WORD FOR WORD from the page text, that say who can apply for this scheme, such as student category and state restrictions. Do not change, shorten or reword anything inside a piece. Do not copy text about application status (for example "open", "closed" or "renewal"). Do not copy rules that apply to all students or to the whole portal. If there is no such text, use an empty list [].
 7. link: a full web address (starting with http) written in the text that is specifically for applying to or reading about this scheme. Do not use general links of the portal, such as links to find a service centre or help page, or links that are not about this scheme. If there is none, use null.
 8. Never guess or invent anything. If you are unsure, use null or an empty list.
+9. rules: a list of objects {"key": ..., "value": ..., "quote": ...}. Add one ONLY when one of your eligibility_quotes clearly states it, and copy that piece WORD FOR WORD into "quote". Allowed keys, nothing else: min_cgpa (number), max_income (number, rupees per year, so 8 lakh is 800000), max_age (number), max_experience (number), years (list of numbers, only if the quote gives the number, for example "2nd year" is [2]), genders (list of lowercase words), states (list of lowercase state names where students CAN apply, never states that are excluded), skill (one lowercase skill). If no quote clearly states a rule, use [].
 """
 
 
@@ -215,21 +217,70 @@ def find_scheme_names(page_text):
     return result
 
 
+NEG = re.compile(r"\b(not|except|excluding|exclude|other than|cannot|without|barring)\b")
+
+def clean_rules(items, eligibility):
+    # Keep a rule only if its quote is inside the verified eligibility text and really states the value
+    if not isinstance(items, list) or not eligibility:
+        return {}
+    elig = normalize(eligibility)
+    hint = {"min_cgpa": ("cgpa", "gpa"), "max_income": ("income",),
+            "max_age": ("age",), "max_experience": ("experience",)}
+    up = ("up to", "upto", "below", "less than", "under", "maximum", "not exceed", "not more than", "within")
+    low = ("minimum", "at least", "not less than", "above", "more than", "or more", "or above")
+    out = {}
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        key, value, quote = item.get("key"), item.get("value"), item.get("quote")
+        if not isinstance(quote, str) or normalize(quote) not in elig:
+            continue
+        q = normalize(quote).lower()
+        nums = [float(n.replace(",", "")) for n in re.findall(r"\d[\d,]*\.?\d*", q)]
+        ok = False
+        if key in hint:
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                continue
+            if not any(w in q for w in hint[key]):
+                continue
+            if not any(w in q for w in (up if key.startswith("max_") else low)):
+                continue
+            if key == "max_income" and "lakh" in q:
+                ok = any(abs(n * 100000 - value) < 1 for n in nums)
+            else:
+                ok = any(abs(n - value) < 1e-9 for n in nums)
+        elif key == "years":
+            if isinstance(value, list) and value and all(isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 6 for v in value):
+                ok = all(float(v) in nums for v in value) and not NEG.search(q)
+        elif key in ("genders", "states"):
+            if isinstance(value, list) and value and all(isinstance(v, str) and v.strip() for v in value):
+                value = [v.strip().lower() for v in value]
+                ok = all(re.search(r"\b" + re.escape(v) + r"\b", q) for v in value) and not NEG.search(q)
+        elif key == "skill":
+            if isinstance(value, str) and value.strip():
+                value = value.strip().lower()
+                ok = bool(re.search(r"\b" + re.escape(value) + r"\b", q)) and not NEG.search(q)
+        if ok and key not in out:
+            out[key] = value
+    return out
+
 def extract_details(name, page_text, source, all_names):
     user_text = f"Scheme name: {name}\n\nPage text:\n{page_text}"
     data = ask_model(DETAILS_PROMPT, user_text)
     if not isinstance(data, dict):
         data = {}
     # Same keys, in the same order, as the columns of the "opportunities" table
+    eligibility = verified_text(data.get("eligibility_quotes"), page_text)
     return {
         "title": name,
         "category": clean_category(data.get("category")),
         "organization": None,  # the page text does not name who offers a scheme, so left empty for now
         "description": clean_description(verified_text(data.get("description_quotes"), page_text)),
-        "eligibility": verified_text(data.get("eligibility_quotes"), page_text),
+        "eligibility": eligibility,
         "deadline": verified_deadline(name, data.get("deadline"), data.get("deadline_quote"), page_text, all_names),
         "link": verified_link(data.get("link"), page_text),
         "source": source,
+        "rules": clean_rules(data.get("rules"), eligibility),
     }
 
 
