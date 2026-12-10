@@ -58,5 +58,14 @@ q = "Last date for online submission 15 th March, 2027"
 assert extract_poc.verified_deadline("X", "2027-03-15", q, q, ["X"]) == "2027-03-15"
 q = "Last date 1st April, 2027"
 assert extract_poc.verified_deadline("X", "2027-04-01", q, q, ["X"]) == "2027-04-01"
+page = "Last date for online submission of application by the student\n15\nth\nMarch, 2027\nLast date for verification by the Institutes\n31\nst\nMarch, 2027"
+q = "Last date for online submission of application by the student 15 th March, 2027"
+assert extract_poc.verified_deadline("PG", "2027-03-15", q, page, ["PG"]) == "2027-03-15"   # one scheme: split lines are fine
+assert extract_poc.verified_deadline("PG", "2027-03-15", q, page, ["PG", "Other"]) is None  # two schemes: must be one line
+q2 = "Last date for verification by the Institutes 31 st March, 2027"
+assert extract_poc.verified_deadline("PG", "2027-03-31", q2, page, ["PG"]) is None          # institute date still refused
+page2 = "Last date by the student 15th March, 2027"
+q3 = "Last date by the student 15 th March, 2027"
+assert extract_poc.verified_deadline("PG", "2027-03-15", q3, page2, ["PG"]) == "2027-03-15"  # 15th vs 15 th
 
 print("OK: all API error and date tests passed")

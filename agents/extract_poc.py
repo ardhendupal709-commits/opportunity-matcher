@@ -40,6 +40,9 @@ Rules:
 4. If there is no scheme, reply {"names": []}.
 5. Never invent a scheme.
 6. If the text uses several names for the SAME scheme, list it ONLY ONCE, using the longest full name written in the text. This applies only to: a short form in brackets that is just an abbreviation (for example "(PMSS)"), an abbreviation written alone (for example "PMSS"), or the same words with "PM" instead of "Prime Minister". But if one name has an extra bracketed part that describes a type of the scheme (for example "(Merit Based Scheme)"), it is a DIFFERENT scheme from the same name without that part. List both.
+7. A website name, portal name, page heading, menu item, or the title of a notification or manual that only repeats the name of a scheme is NOT a new scheme. List the scheme once, with the fullest name that is written as a scheme (for example "POST GRADUATE SCHOLARSHIP SCHEME", not "AICTE PG Scholarship Portal" and not "PG Scholarship 2026-27 Notification").
+8. This rule overrides rule 1: do not list a name that only appears in a menu, "Useful Links", footer or list of manuals, unless the text also says something about that item (for example who can apply, a date, a benefit, or that applications are open). A bare name in a link list is not a scheme.
+9. Contact details do not make a name a scheme. A name that only appears as a heading or label next to a help desk, phone number or email address, or inside a copyright line, is NOT a scheme (for example "PG SCHOLARSHIP" above a help desk phone number). This rule overrides the exceptions in rule 8.
 """
 
 # Step 2: get the details of ONE scheme
@@ -168,6 +171,14 @@ def verified_deadline(title, date_value, quote, page_text, all_names):
     # The quote must be on the page. With several schemes, its line must name this scheme
     clean_quote = normalize(quote).replace('"', "")
     clean_title = normalize(title)
+    # A page with only ONE scheme may split a date over several lines (a table cell per line: "15" / "th" / "March, 2027").
+    # Then the quote only has to be on the page as a whole, ignoring ordinal letters (th, st, nd, rd)
+    def no_ordinals(text):
+        return re.sub(r"(\d)\s*(st|nd|rd|th)\b", r"\1", text)
+
+    if len(all_names) <= 1:
+        if no_ordinals(clean_quote) in no_ordinals(normalize(page_text).replace('"', "")):
+            return date_value
     # Longer names that contain this name, for example the same name plus "(Merit Based Scheme)"
     longer_names = [normalize(n) for n in all_names if n != title and clean_title in normalize(n)]
     found_quote = False
