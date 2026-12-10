@@ -46,18 +46,19 @@ Rules:
 DETAILS_PROMPT = """You extract details about ONE scholarship scheme from page text.
 The user message gives the scheme name first, then the page text.
 Reply ONLY with a JSON object in exactly this shape:
-{"category": ..., "description_quotes": [...], "deadline": ..., "deadline_quote": ..., "eligibility_quotes": [...], "rules": [...], "link": ...}
+{"category": ..., "description_quotes": [...], "deadline": ..., "deadline_quote": ..., "deadline_note_quote": ..., "eligibility_quotes": [...], "rules": [...], "link": ...}
 
 Rules:
 1. Use only information about this exact scheme. Other schemes can have similar names (for example the same name with "(Merit Based Scheme)" added). They are different schemes, so do not use their information.
 2. category: exactly one of "scholarship", "scheme", "internship" or "job". Use "scholarship" for money support for studies. If you are unsure, use null.
 3. description_quotes: a list of at most 2 pieces of text, each copied WORD FOR WORD from the page text, that say what this scheme is for or what it gives. Never copy text about application status (such as open, closed, renewal or fresh applications). If there is no such text, use an empty list [].
-4. deadline: the last date for STUDENTS to apply (fresh or renewal), written as YYYY-MM-DD. If one sentence gives the student closing date for several schemes, use that date for each of them. Never use institute, verification or L2 dates. If the text gives no student date for this scheme, use null.
+4. deadline: the last date for STUDENTS to apply (fresh or renewal), written as YYYY-MM-DD. If one sentence gives the student closing date for several schemes, use that date for each of them. Never use institute, verification or L2 dates. If the text gives no student date for this scheme, use null. A rule without a year, such as "every year", is not a date, so use null for deadline then.
 5. deadline_quote: the short piece of text copied WORD FOR WORD from the page text that gives the student date, for example: Last date to submit applications by student is 30-11-2026. It must come from a sentence that names this exact scheme, including every part of its name such as "(Merit Based Scheme)". Copy only the words about the student date, never words about institutes or verification. If deadline is null, use null.
 6. eligibility_quotes: a list of pieces of text, each copied WORD FOR WORD from the page text, that say who can apply for this scheme, such as student category and state restrictions. Do not change, shorten or reword anything inside a piece. Do not copy text about application status (for example "open", "closed" or "renewal"). Do not copy rules that apply to all students or to the whole portal. If there is no such text, use an empty list [].
 7. link: a full web address (starting with http) written in the text that is specifically for applying to or reading about this scheme. Do not use general links of the portal, such as links to find a service centre or help page, or links that are not about this scheme. If there is none, use null.
 8. Never guess or invent anything. If you are unsure, use null or an empty list.
 9. rules: a list of objects {"key": ..., "value": ..., "quote": ...}. Add one ONLY when one of your eligibility_quotes clearly states it, and copy that piece WORD FOR WORD into "quote". Allowed keys, nothing else: min_cgpa (number), max_income (number, rupees per year, so 8 lakh is 800000), max_age (number), max_experience (number), years (list of numbers, only if the quote gives the number, for example "2nd year" is [2]), genders (list of lowercase words), states (list of state names with normal capitalisation, for example Rajasthan, where students CAN apply, never states that are excluded), skill (one lowercase skill). If no quote clearly states a rule, use [].
+10. deadline_note_quote: use it ONLY when deadline is null and the page gives the student last date as a yearly rule with no year, for example "due 30 November every year". Copy that piece WORD FOR WORD from a sentence that names this exact scheme. Never use institute or verification text. Otherwise use null.
 """
 
 
@@ -283,6 +284,45 @@ def clean_rules(items, eligibility):
             out[key] = value
     return out
 
+def verified_deadline_note(title, quote, deadline, page_text, all_names):
+    # A yearly rule (no year) is kept only if it is on the page and its line names this scheme
+    def reject(reason):
+        print(f"Warning: deadline_note dropped for '{title[:40]}': {reason} | quote: {quote}", file=sys.stderr)
+        return None
+
+    if quote is None or deadline is not None:
+        return None  # nothing to check, or a full date already exists
+    if not isinstance(quote, str) or not quote.strip():
+        return None
+    quote = quote.strip().replace("\u2011", "-")
+    lower_quote = quote.lower()
+    if "verification" in lower_quote or "institute" in lower_quote:
+        return reject("the quote mentions institute or verification")
+    if not any(w in lower_quote for w in ("every year", "each year", "annual", "yearly")):
+        return reject("it is not a yearly rule")
+    if any(str(y) in quote for y in range(2000, 2100)):
+        return reject("it contains a year, so it is a date and not a yearly rule")
+    clean_quote = normalize(quote).replace('"', "")
+    clean_title = normalize(title)
+    longer_names = [normalize(n) for n in all_names if n != title and clean_title in normalize(n)]
+    found_quote = False
+    for line in page_text.splitlines():
+        clean_line = normalize(line).replace('"', "")
+        if clean_quote not in clean_line:
+            continue
+        found_quote = True
+        if len(all_names) > 1:
+            rest = clean_line
+            for longer in longer_names:
+                rest = rest.replace(longer, " ")
+            if clean_title not in rest:
+                continue
+        return quote
+    if not found_quote:
+        return reject("the quote is not on the page word for word")
+    return reject("the quote's line does not name this scheme")
+
+
 def extract_details(name, page_text, source, all_names):
     user_text = f"Scheme name: {name}\n\nPage text:\n{page_text}"
     data = ask_model(DETAILS_PROMPT, user_text)
@@ -290,13 +330,15 @@ def extract_details(name, page_text, source, all_names):
         data = {}
     # Same keys, in the same order, as the columns of the "opportunities" table
     eligibility = verified_text(data.get("eligibility_quotes"), page_text)
+    deadline = verified_deadline(name, data.get("deadline"), data.get("deadline_quote"), page_text, all_names)
     return {
         "title": name,
         "category": clean_category(data.get("category")),
         "organization": None,  # the page text does not name who offers a scheme, so left empty for now
         "description": clean_description(verified_text(data.get("description_quotes"), page_text)),
         "eligibility": eligibility,
-        "deadline": verified_deadline(name, data.get("deadline"), data.get("deadline_quote"), page_text, all_names),
+        "deadline": deadline,
+        "deadline_note": verified_deadline_note(name, data.get("deadline_note_quote"), deadline, page_text, all_names),
         "link": verified_link(data.get("link"), page_text),
         "source": source,
         "rules": clean_rules(data.get("rules"), eligibility),
