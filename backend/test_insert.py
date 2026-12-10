@@ -35,7 +35,7 @@ row = {
 
 # WRITE with the secret key (if the same link exists, update it)
 write_headers = {**make_headers(secret_key), "Prefer": "resolution=merge-duplicates"}
-r = requests.post(endpoint + "?on_conflict=link", headers=write_headers, json=row)
+r = requests.post(endpoint + "?on_conflict=link,title", headers=write_headers, json=row)
 print("Write status (secret key):", r.status_code)
 if r.status_code >= 400:
     print("Error from Supabase:", r.text)
