@@ -1,3 +1,4 @@
+import re
 import json
 import os
 import sys
@@ -38,23 +39,26 @@ Rules:
 3. If a name is written inside quotation marks in the text, leave the quotation marks out.
 4. If there is no scheme, reply {"names": []}.
 5. Never invent a scheme.
+6. If the text uses several names for the SAME scheme, list it ONLY ONCE, using the longest full name written in the text. This applies only to: a short form in brackets that is just an abbreviation (for example "(PMSS)"), an abbreviation written alone (for example "PMSS"), or the same words with "PM" instead of "Prime Minister". But if one name has an extra bracketed part that describes a type of the scheme (for example "(Merit Based Scheme)"), it is a DIFFERENT scheme from the same name without that part. List both.
 """
 
 # Step 2: get the details of ONE scheme
 DETAILS_PROMPT = """You extract details about ONE scholarship scheme from page text.
 The user message gives the scheme name first, then the page text.
 Reply ONLY with a JSON object in exactly this shape:
-{"category": ..., "description_quotes": [...], "deadline": ..., "deadline_quote": ..., "eligibility_quotes": [...], "link": ...}
+{"category": ..., "description_quotes": [...], "deadline": ..., "deadline_quote": ..., "deadline_note_quote": ..., "eligibility_quotes": [...], "rules": [...], "link": ...}
 
 Rules:
 1. Use only information about this exact scheme. Other schemes can have similar names (for example the same name with "(Merit Based Scheme)" added). They are different schemes, so do not use their information.
 2. category: exactly one of "scholarship", "scheme", "internship" or "job". Use "scholarship" for money support for studies. If you are unsure, use null.
 3. description_quotes: a list of at most 2 pieces of text, each copied WORD FOR WORD from the page text, that say what this scheme is for or what it gives. Never copy text about application status (such as open, closed, renewal or fresh applications). If there is no such text, use an empty list [].
-4. deadline: the last date for STUDENTS to apply (fresh or renewal), written as YYYY-MM-DD. If one sentence gives the student closing date for several schemes, use that date for each of them. Never use institute, verification or L2 dates. If the text gives no student date for this scheme, use null.
+4. deadline: the last date for STUDENTS to apply (fresh or renewal), written as YYYY-MM-DD. If one sentence gives the student closing date for several schemes, use that date for each of them. Never use institute, verification or L2 dates. If the text gives no student date for this scheme, use null. A rule without a year, such as "every year", is not a date, so use null for deadline then.
 5. deadline_quote: the short piece of text copied WORD FOR WORD from the page text that gives the student date, for example: Last date to submit applications by student is 30-11-2026. It must come from a sentence that names this exact scheme, including every part of its name such as "(Merit Based Scheme)". Copy only the words about the student date, never words about institutes or verification. If deadline is null, use null.
 6. eligibility_quotes: a list of pieces of text, each copied WORD FOR WORD from the page text, that say who can apply for this scheme, such as student category and state restrictions. Do not change, shorten or reword anything inside a piece. Do not copy text about application status (for example "open", "closed" or "renewal"). Do not copy rules that apply to all students or to the whole portal. If there is no such text, use an empty list [].
 7. link: a full web address (starting with http) written in the text that is specifically for applying to or reading about this scheme. Do not use general links of the portal, such as links to find a service centre or help page, or links that are not about this scheme. If there is none, use null.
 8. Never guess or invent anything. If you are unsure, use null or an empty list.
+9. rules: a list of objects {"key": ..., "value": ..., "quote": ...}. Add one ONLY when one of your eligibility_quotes clearly states it, and copy that piece WORD FOR WORD into "quote". Allowed keys, nothing else: min_cgpa (number), max_income (number, rupees per year, so 8 lakh is 800000), max_age (number), max_experience (number), years (list of numbers, only if the quote gives the number, for example "2nd year" is [2]), genders (list of lowercase words), states (list of state names with normal capitalisation, for example Rajasthan, where students CAN apply, never states that are excluded), skill (one lowercase skill). If no quote clearly states a rule, use [].
+10. deadline_note_quote: use it ONLY when deadline is null and the page gives the student last date as a yearly rule with no year, for example "due 30 November every year". Copy that piece WORD FOR WORD from a sentence that names this exact scheme. Never use institute or verification text. Otherwise use null.
 """
 
 
@@ -71,9 +75,17 @@ def ask_model(system_prompt, user_text):
     return json.loads(response.choices[0].message.content)
 
 
+# Different dash and quote characters are treated as the plain ones when comparing text
+CHAR_MAP = str.maketrans({
+    "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u2014": "-", "\u2212": "-",
+    "\u2018": "'", "\u2019": "'", "\u201b": "'", "\u00b4": "'", "`": "'",
+    "\u201c": '"', "\u201d": '"',
+})
+
+
 def normalize(text):
-    # Lowercase and collapse extra spaces, so names can be compared with the page text
-    return " ".join(text.split()).lower()
+    # Same dash/quote style, one space between words, lowercase, so names can be compared with the page text
+    return " ".join(text.translate(CHAR_MAP).split()).lower()
 
 
 def clean_text(value):
@@ -210,9 +222,105 @@ def find_scheme_names(page_text):
         if normalize(name) not in clean_page:
             print(f"Warning: skipped a name that is not in the text: {name}", file=sys.stderr)
             continue
-        if name not in result:
-            result.append(name)
+        if normalize(name) in [normalize(r) for r in result]:
+            continue
+        result.append(name)
     return result
+
+
+def fix_case(text):
+    # Normal capitalisation for names written in all capitals or all lowercase
+    if text.isupper() or text.islower():
+        return " ".join(w if w in ("and", "of") else w.capitalize() for w in text.lower().split())
+    return text
+
+NEG = re.compile(r"\b(not|except|excluding|exclude|other than|cannot|without|barring)\b")
+
+def clean_rules(items, eligibility):
+    # Keep a rule only if its quote is inside the verified eligibility text and really states the value
+    if not isinstance(items, list) or not eligibility:
+        return {}
+    elig = normalize(eligibility)
+    hint = {"min_cgpa": ("cgpa", "gpa"), "max_income": ("income",),
+            "max_age": ("age",), "max_experience": ("experience",)}
+    up = ("up to", "upto", "below", "less than", "under", "maximum", "not exceed", "not more than", "within")
+    low = ("minimum", "at least", "not less than", "above", "more than", "or more", "or above")
+    out = {}
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        key, value, quote = item.get("key"), item.get("value"), item.get("quote")
+        if not isinstance(quote, str) or normalize(quote) not in elig:
+            continue
+        qo = normalize(quote)
+        q = qo.lower()
+        nums = [float(n.replace(",", "")) for n in re.findall(r"\d[\d,]*\.?\d*", q)]
+        ok = False
+        if key in hint:
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                continue
+            if not any(w in q for w in hint[key]):
+                continue
+            if not any(w in q for w in (up if key.startswith("max_") else low)):
+                continue
+            if key == "max_income" and "lakh" in q:
+                ok = any(abs(n * 100000 - value) < 1 for n in nums)
+            else:
+                ok = any(abs(n - value) < 1e-9 for n in nums)
+        elif key == "years":
+            if isinstance(value, list) and value and all(isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 6 for v in value):
+                ok = all(float(v) in nums for v in value) and not NEG.search(q)
+        elif key in ("genders", "states"):
+            if isinstance(value, list) and value and all(isinstance(v, str) and v.strip() for v in value):
+                found = [re.search(r"\b" + re.escape(v.strip()) + r"\b", qo, re.I) for v in value]
+                if all(found) and not NEG.search(q):
+                    value = [v.strip().lower() for v in value] if key == "genders" else [fix_case(m.group(0)) for m in found]
+                    ok = True
+        elif key == "skill":
+            if isinstance(value, str) and value.strip():
+                value = value.strip().lower()
+                ok = bool(re.search(r"\b" + re.escape(value) + r"\b", q)) and not NEG.search(q)
+        if ok and key not in out:
+            out[key] = value
+    return out
+
+def verified_deadline_note(title, quote, deadline, page_text, all_names):
+    # A yearly rule (no year) is kept only if it is on the page and its line names this scheme
+    def reject(reason):
+        print(f"Warning: deadline_note dropped for '{title[:40]}': {reason} | quote: {quote}", file=sys.stderr)
+        return None
+
+    if quote is None or deadline is not None:
+        return None  # nothing to check, or a full date already exists
+    if not isinstance(quote, str) or not quote.strip():
+        return None
+    quote = quote.strip().replace("\u2011", "-")
+    lower_quote = quote.lower()
+    if "verification" in lower_quote or "institute" in lower_quote:
+        return reject("the quote mentions institute or verification")
+    if not any(w in lower_quote for w in ("every year", "each year", "annual", "yearly")):
+        return reject("it is not a yearly rule")
+    if any(str(y) in quote for y in range(2000, 2100)):
+        return reject("it contains a year, so it is a date and not a yearly rule")
+    clean_quote = normalize(quote).replace('"', "")
+    clean_title = normalize(title)
+    longer_names = [normalize(n) for n in all_names if n != title and clean_title in normalize(n)]
+    found_quote = False
+    for line in page_text.splitlines():
+        clean_line = normalize(line).replace('"', "")
+        if clean_quote not in clean_line:
+            continue
+        found_quote = True
+        if len(all_names) > 1:
+            rest = clean_line
+            for longer in longer_names:
+                rest = rest.replace(longer, " ")
+            if clean_title not in rest:
+                continue
+        return quote
+    if not found_quote:
+        return reject("the quote is not on the page word for word")
+    return reject("the quote's line does not name this scheme")
 
 
 def extract_details(name, page_text, source, all_names):
@@ -221,15 +329,19 @@ def extract_details(name, page_text, source, all_names):
     if not isinstance(data, dict):
         data = {}
     # Same keys, in the same order, as the columns of the "opportunities" table
+    eligibility = verified_text(data.get("eligibility_quotes"), page_text)
+    deadline = verified_deadline(name, data.get("deadline"), data.get("deadline_quote"), page_text, all_names)
     return {
         "title": name,
         "category": clean_category(data.get("category")),
         "organization": None,  # the page text does not name who offers a scheme, so left empty for now
         "description": clean_description(verified_text(data.get("description_quotes"), page_text)),
-        "eligibility": verified_text(data.get("eligibility_quotes"), page_text),
-        "deadline": verified_deadline(name, data.get("deadline"), data.get("deadline_quote"), page_text, all_names),
+        "eligibility": eligibility,
+        "deadline": deadline,
+        "deadline_note": verified_deadline_note(name, data.get("deadline_note_quote"), deadline, page_text, all_names),
         "link": verified_link(data.get("link"), page_text),
         "source": source,
+        "rules": clean_rules(data.get("rules"), eligibility),
     }
 
 
