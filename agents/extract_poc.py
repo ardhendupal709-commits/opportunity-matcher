@@ -5,7 +5,7 @@ import sys
 from datetime import datetime
 
 from dotenv import load_dotenv
-from groq import Groq, RateLimitError
+from groq import Groq, RateLimitError, BadRequestError, APIStatusError
 
 # Read GROQ_API_KEY from the .env file
 load_dotenv()
@@ -63,23 +63,30 @@ Rules:
 
 
 def ask_model(system_prompt, user_text):
-    response = client.chat.completions.create(
-        model=MODEL,
-        response_format={"type": "json_object"},
-        temperature=0,
-        messages=[
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_text},
-        ],
-    )
-    return json.loads(response.choices[0].message.content)
+    # Groq sometimes answers 400 "json_validate_failed" (its JSON was broken). Try once more, then give up.
+    for attempt in (1, 2):
+        try:
+            response = client.chat.completions.create(
+                model=MODEL,
+                response_format={"type": "json_object"},
+                temperature=0,
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_text},
+                ],
+            )
+            return json.loads(response.choices[0].message.content)
+        except BadRequestError as error:
+            if "json_validate_failed" not in str(error) or attempt == 2:
+                raise
+            print("Warning: Groq returned broken JSON (400), trying once more", file=sys.stderr)
 
 
 # Different dash and quote characters are treated as the plain ones when comparing text
 CHAR_MAP = str.maketrans({
     "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u2014": "-", "\u2212": "-",
     "\u2018": "'", "\u2019": "'", "\u201b": "'", "\u00b4": "'", "`": "'",
-    "\u201c": '"', "\u201d": '"',
+    "\u201c": '"', "\u201d": '"', "\u200b": None, "\ufeff": None, "\u00ad": None,
 })
 
 
@@ -140,17 +147,23 @@ def verified_deadline(title, date_value, quote, page_text, all_names):
     # Dates for institutes or verification are not student deadlines
     if "verification" in lower_quote or "institute" in lower_quote:
         return reject("the quote mentions institute or verification")
+    # "15 th March, 2027" is read like "15 march 2027": no ordinal letters, no commas
+    date_quote = re.sub(r"(\d)\s*(st|nd|rd|th)\b", r"\1", lower_quote).replace(",", "")
     # The date must really be written inside the quote, in one of the usual ways
     d = datetime.strptime(date_value, "%Y-%m-%d")
     written = [
         d.strftime("%d-%m-%Y"),
         d.strftime("%d/%m/%Y"),
         d.strftime("%d.%m.%Y"),
+        d.strftime("%d-%b-%Y"),    # 31-Dec-2026
+        d.strftime("%d-%B-%Y"),
+        d.strftime("%B %d, %Y"),   # December 05, 2026
+        d.strftime("%b %d, %Y"),
         f"{d.day} {d.strftime('%B')} {d.year}",
         f"{d.day} {d.strftime('%b')} {d.year}",
         f"{d.strftime('%B')} {d.day}, {d.year}",
     ]
-    if not any(w.lower() in lower_quote for w in written):
+    if not any(w.lower().replace(",", "") in date_quote for w in written):
         return reject("the date is not written inside the quote")
     # The quote must be on the page. With several schemes, its line must name this scheme
     clean_quote = normalize(quote).replace('"', "")
@@ -366,6 +379,7 @@ if __name__ == "__main__":
     # Usage: python agents/extract_poc.py <text file> [website address the text came from]
     # Print in UTF-8, so special characters also work when the output is saved with ">"
     sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
     from_file = len(sys.argv) > 1
     source = None
     if from_file:
@@ -390,6 +404,15 @@ if __name__ == "__main__":
         print("Error: the Groq daily limit is used up. Wait a while and try again.")
         print(f"Details: {error}")
         sys.exit(1)
+
+    except APIStatusError as error:
+        # 413 = page text too big for one Groq request; 400 = broken JSON twice in a row
+        if error.status_code == 413:
+            print("Error: the page text is too big for one Groq request (413). Skip this page.")
+        else:
+            print(f"Error: Groq refused the request ({error.status_code}). Try running again.")
+        print(f"Details: {error}")
+        sys.exit(1)       
 
     # ensure_ascii=False prints characters like the dash "–" normally instead of \u2013
     text = json.dumps(result, indent=2, ensure_ascii=False)
