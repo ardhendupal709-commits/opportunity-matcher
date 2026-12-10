@@ -67,12 +67,12 @@ def save_opportunities(rows):
             skipped += 1
             continue
         group = groups.setdefault(tuple(sorted(cleaned)), {})
-        group[cleaned["link"]] = cleaned  # same link twice in one batch: keep the last
+        group[(cleaned["link"], cleaned["title"])] = cleaned  # same link twice in one batch: keep the last
 
     saved = 0
     for group in groups.values():
         batch = list(group.values())
-        r = requests.post(endpoint + "?on_conflict=link", headers=_headers(), json=batch)
+        r = requests.post(endpoint + "?on_conflict=link,title", headers=_headers(), json=batch)
         if r.status_code >= 400:
             print("Error from Supabase:", r.status_code, r.text)
             continue
