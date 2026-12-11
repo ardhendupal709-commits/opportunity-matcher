@@ -1,0 +1,131 @@
+"""Load scraped pages into Supabase.
+
+For each page listed in scrapers/urls.txt this script:
+  1. reads the scraped text   (scrapers/output/playwright/NN_*.txt)
+  2. asks Arign's agent to pull out the schemes
+  3. fills in link (the page URL) and source (the site name)
+  4. saves the rows with Arijit's helper, but only when you pass --save
+
+Usage (run from the project folder):
+  python scrapers/load_to_supabase.py              # all pages, dry run (nothing saved)
+  python scrapers/load_to_supabase.py 1            # only page 1, dry run
+  python scrapers/load_to_supabase.py 1 2 --save   # pages 1 and 2, really save
+"""
+import re
+import sys
+import time
+from pathlib import Path
+from urllib.parse import urlparse
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))             # lets us import backend.insert_opportunities
+sys.path.insert(0, str(ROOT / "agents"))  # lets us import extract_poc
+
+from groq import RateLimitError  # noqa: E402
+import extract_poc  # noqa: E402  (Arign's agent)
+from backend.insert_opportunities import save_opportunities  # noqa: E402
+
+URLS_FILE = ROOT / "scrapers" / "urls.txt"
+TEXT_DIR = ROOT / "scrapers" / "output" / "playwright"
+WAIT_BETWEEN_PAGES = 60  # seconds, keeps us under Groq's per-minute limit
+
+
+def read_urls():
+    """The web addresses in urls.txt, in order (blank lines and # lines are ignored)."""
+    urls = []
+    for line in URLS_FILE.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            urls.append(line)
+    return urls
+
+
+def site_name(url):
+    """https://www.buddy4study.com/scholarships -> buddy4study.com"""
+    return urlparse(url).netloc.replace("www.", "")
+
+
+def make_link(page_url, title, scheme_count):
+    """One scheme on the page: the page URL itself.
+    Several schemes on the page: page URL + #title-words, so every link is different.
+    (Change only this function if the team decides on a different link rule.)"""
+    if scheme_count == 1:
+        return page_url
+    slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
+    return f"{page_url}#{slug}"
+
+
+def extract(text, source):
+    """Run the agent. If Groq's per-minute limit is hit, wait and try again."""
+    for attempt in range(1, 5):
+        try:
+            return extract_poc.extract_opportunities(text, source)
+        except RateLimitError:
+            print(f"   Groq per-minute limit hit, waiting 65 seconds (try {attempt} of 4)...")
+            time.sleep(65)
+    return None
+
+
+def main():
+    args = sys.argv[1:]
+    save = "--save" in args
+    numbers = [int(a) for a in args if a.isdigit()]
+
+    urls = read_urls()
+    if not numbers:
+        numbers = list(range(1, len(urls) + 1))
+
+    done = 0
+    total_rows = 0
+    for n in numbers:
+        if n < 1 or n > len(urls):
+            print(f"\n[{n}] not in urls.txt, skipping")
+            continue
+        page_url = urls[n - 1]
+        files = list(TEXT_DIR.glob(f"{n:02d}_*.txt"))
+        print(f"\n[{n}] {page_url}")
+        if not files:
+            print("   No scraped text file found for this page, skipping")
+            continue
+
+        if done > 0:
+            print(f"   (waiting {WAIT_BETWEEN_PAGES} seconds for Groq's per-minute limit)")
+            time.sleep(WAIT_BETWEEN_PAGES)
+        done += 1
+
+        text = files[0].read_text(encoding="utf-8")
+        try:
+            rows = extract(text, site_name(page_url))
+        except Exception as error:  # keep going with the other pages
+            print(f"   Agent failed: {error}")
+            continue
+        if rows is None:
+            print("   Still rate limited after 4 tries, skipping this page")
+            continue
+        if not rows:
+            print("   No schemes found on this page")
+            continue
+
+        for row in rows:
+            row["source"] = site_name(page_url)
+            if not row.get("link"):
+                row["link"] = make_link(page_url, row.get("title") or "", len(rows))
+
+        links = [row["link"] for row in rows]
+        if len(set(links)) != len(links):
+            print("   WARNING: two schemes got the same link, one would overwrite the other")
+
+        for row in rows:
+            print(f"   - {(row.get('title') or '')[:70]} | deadline: {row.get('deadline')}")
+        total_rows += len(rows)
+
+        if save:
+            save_opportunities(rows)
+
+    print(f"\nTotal: {total_rows} scheme(s) found.")
+    if not save:
+        print("Dry run: nothing was saved. Add --save to save to Supabase.")
+
+
+if __name__ == "__main__":
+    main()
