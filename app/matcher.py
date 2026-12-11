@@ -14,7 +14,11 @@ def check_match(profile, opp, today=None):
     # Rule 1: has the deadline passed?
     deadline = opp.get("deadline")
     if deadline is None:
-        unclear.append("deadline not listed")
+        note = opp.get("deadline_note")
+        if note:
+            unclear.append("deadline: " + note)
+        else:
+            unclear.append("deadline not listed")
     elif date.fromisoformat(deadline) < today:
         failed.append("deadline passed on " + deadline)
     else:
