@@ -69,7 +69,7 @@ for status, failed, passed, unclear, opp in results:
             st.warning(status)
         st.write(f"**Category:** {show(opp.get('category'))}")
         st.write(f"**Organization:** {show(opp.get('organization'))}")
-        st.write(f"**Deadline:** {show(opp.get('deadline'))}")
+        st.write(f"**Deadline:** {show(opp.get('deadline') or opp.get('deadline_note'))}")
         if opp.get("link"):
             st.write(f"**Link:** {opp['link']}")
         else:
