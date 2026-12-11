@@ -82,3 +82,11 @@ CASES += [
      "opp": {"deadline": "2027-06-30", "rules": {"skill": "Python"}},
      "expected": "ELIGIBLE"},
 ]
+
+CASES += [
+    {"name": "yearly deadline note, no date",
+     "profile": {"cgpa": 8.0},
+     "opp": {"deadline": None, "deadline_note": "Due 30 November every year",
+             "rules": {"min_cgpa": 7.5}},
+     "expected": "CHECK MANUALLY"},
+]
