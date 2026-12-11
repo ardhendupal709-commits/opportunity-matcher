@@ -5,7 +5,7 @@ import sys
 from datetime import datetime
 
 from dotenv import load_dotenv
-from groq import Groq, RateLimitError
+from groq import Groq, RateLimitError, BadRequestError, APIStatusError
 
 # Read GROQ_API_KEY from the .env file
 load_dotenv()
@@ -40,6 +40,9 @@ Rules:
 4. If there is no scheme, reply {"names": []}.
 5. Never invent a scheme.
 6. If the text uses several names for the SAME scheme, list it ONLY ONCE, using the longest full name written in the text. This applies only to: a short form in brackets that is just an abbreviation (for example "(PMSS)"), an abbreviation written alone (for example "PMSS"), or the same words with "PM" instead of "Prime Minister". But if one name has an extra bracketed part that describes a type of the scheme (for example "(Merit Based Scheme)"), it is a DIFFERENT scheme from the same name without that part. List both.
+7. A website name, portal name, page heading, menu item, or the title of a notification or manual that only repeats the name of a scheme is NOT a new scheme. List the scheme once, with the fullest name that is written as a scheme (for example "POST GRADUATE SCHOLARSHIP SCHEME", not "AICTE PG Scholarship Portal" and not "PG Scholarship 2026-27 Notification").
+8. This rule overrides rule 1: do not list a name that only appears in a menu, "Useful Links", footer or list of manuals, unless the text also says something about that item (for example who can apply, a date, a benefit, or that applications are open). A bare name in a link list is not a scheme. A heading or label above a phone number, email address, help desk text or copyright line is a contact label, not a scheme, even if it is a shortened form of a real scheme's name (for example "PG SCHOLARSHIP" above a help desk phone number).
+9. Contact details do not make a name a scheme. A name that only appears as a heading or label next to a help desk, phone number or email address, or inside a copyright line, is NOT a scheme (for example "PG SCHOLARSHIP" above a help desk phone number). This rule overrides the exceptions in rule 8.
 """
 
 # Step 2: get the details of ONE scheme
@@ -53,7 +56,7 @@ Rules:
 2. category: exactly one of "scholarship", "scheme", "internship" or "job". Use "scholarship" for money support for studies. If you are unsure, use null.
 3. description_quotes: a list of at most 2 pieces of text, each copied WORD FOR WORD from the page text, that say what this scheme is for or what it gives. Never copy text about application status (such as open, closed, renewal or fresh applications). If there is no such text, use an empty list [].
 4. deadline: the last date for STUDENTS to apply (fresh or renewal), written as YYYY-MM-DD. If one sentence gives the student closing date for several schemes, use that date for each of them. Never use institute, verification or L2 dates. If the text gives no student date for this scheme, use null. A rule without a year, such as "every year", is not a date, so use null for deadline then.
-5. deadline_quote: the short piece of text copied WORD FOR WORD from the page text that gives the student date, for example: Last date to submit applications by student is 30-11-2026. It must come from a sentence that names this exact scheme, including every part of its name such as "(Merit Based Scheme)". Copy only the words about the student date, never words about institutes or verification. If deadline is null, use null.
+5. deadline_quote: the short piece of text copied WORD FOR WORD from the page text that gives the student date, for example: Last date to submit applications by student is 30-11-2026. It must come from a sentence that names this exact scheme, including every part of its name such as "(Merit Based Scheme)". Copy only the words about the student date, never words about institutes or verification. If deadline is null, use null. If deadline is not null, deadline_quote is required and must never be null: a deadline without its quote is thrown away, so copy the quote every time you give a date. The quote must contain the date itself, not just the label before it. If the page writes the date on the next lines (for example 15, th, March, 2027 on separate lines), copy the label and the whole date together as one piece, joined with single spaces.
 6. eligibility_quotes: a list of pieces of text, each copied WORD FOR WORD from the page text, that say who can apply for this scheme, such as student category and state restrictions. Do not change, shorten or reword anything inside a piece. Do not copy text about application status (for example "open", "closed" or "renewal"). Do not copy rules that apply to all students or to the whole portal. If there is no such text, use an empty list [].
 7. link: a full web address (starting with http) written in the text that is specifically for applying to or reading about this scheme. Do not use general links of the portal, such as links to find a service centre or help page, or links that are not about this scheme. If there is none, use null.
 8. Never guess or invent anything. If you are unsure, use null or an empty list.
@@ -63,23 +66,30 @@ Rules:
 
 
 def ask_model(system_prompt, user_text):
-    response = client.chat.completions.create(
-        model=MODEL,
-        response_format={"type": "json_object"},
-        temperature=0,
-        messages=[
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_text},
-        ],
-    )
-    return json.loads(response.choices[0].message.content)
+    # Groq sometimes answers 400 "json_validate_failed" (its JSON was broken). Try once more, then give up.
+    for attempt in (1, 2):
+        try:
+            response = client.chat.completions.create(
+                model=MODEL,
+                response_format={"type": "json_object"},
+                temperature=0,
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_text},
+                ],
+            )
+            return json.loads(response.choices[0].message.content)
+        except BadRequestError as error:
+            if "json_validate_failed" not in str(error) or attempt == 2:
+                raise
+            print("Warning: Groq returned broken JSON (400), trying once more", file=sys.stderr)
 
 
 # Different dash and quote characters are treated as the plain ones when comparing text
 CHAR_MAP = str.maketrans({
     "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u2014": "-", "\u2212": "-",
     "\u2018": "'", "\u2019": "'", "\u201b": "'", "\u00b4": "'", "`": "'",
-    "\u201c": '"', "\u201d": '"',
+    "\u201c": '"', "\u201d": '"', "\u200b": None, "\ufeff": None, "\u00ad": None,
 })
 
 
@@ -140,21 +150,35 @@ def verified_deadline(title, date_value, quote, page_text, all_names):
     # Dates for institutes or verification are not student deadlines
     if "verification" in lower_quote or "institute" in lower_quote:
         return reject("the quote mentions institute or verification")
+    # "15 th March, 2027" is read like "15 march 2027": no ordinal letters, no commas
+    date_quote = re.sub(r"(\d)\s*(st|nd|rd|th)\b", r"\1", lower_quote).replace(",", "")
     # The date must really be written inside the quote, in one of the usual ways
     d = datetime.strptime(date_value, "%Y-%m-%d")
     written = [
         d.strftime("%d-%m-%Y"),
         d.strftime("%d/%m/%Y"),
         d.strftime("%d.%m.%Y"),
+        d.strftime("%d-%b-%Y"),    # 31-Dec-2026
+        d.strftime("%d-%B-%Y"),
+        d.strftime("%B %d, %Y"),   # December 05, 2026
+        d.strftime("%b %d, %Y"),
         f"{d.day} {d.strftime('%B')} {d.year}",
         f"{d.day} {d.strftime('%b')} {d.year}",
         f"{d.strftime('%B')} {d.day}, {d.year}",
     ]
-    if not any(w.lower() in lower_quote for w in written):
+    if not any(w.lower().replace(",", "") in date_quote for w in written):
         return reject("the date is not written inside the quote")
     # The quote must be on the page. With several schemes, its line must name this scheme
     clean_quote = normalize(quote).replace('"', "")
     clean_title = normalize(title)
+    # A page with only ONE scheme may split a date over several lines (a table cell per line: "15" / "th" / "March, 2027").
+    # Then the quote only has to be on the page as a whole, ignoring ordinal letters (th, st, nd, rd)
+    def no_ordinals(text):
+        return re.sub(r"(\d)\s*(st|nd|rd|th)\b", r"\1", text)
+
+    if len(all_names) <= 1:
+        if no_ordinals(clean_quote) in no_ordinals(normalize(page_text).replace('"', "")):
+            return date_value
     # Longer names that contain this name, for example the same name plus "(Merit Based Scheme)"
     longer_names = [normalize(n) for n in all_names if n != title and clean_title in normalize(n)]
     found_quote = False
@@ -366,6 +390,7 @@ if __name__ == "__main__":
     # Usage: python agents/extract_poc.py <text file> [website address the text came from]
     # Print in UTF-8, so special characters also work when the output is saved with ">"
     sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
     from_file = len(sys.argv) > 1
     source = None
     if from_file:
@@ -390,6 +415,15 @@ if __name__ == "__main__":
         print("Error: the Groq daily limit is used up. Wait a while and try again.")
         print(f"Details: {error}")
         sys.exit(1)
+
+    except APIStatusError as error:
+        # 413 = page text too big for one Groq request; 400 = broken JSON twice in a row
+        if error.status_code == 413:
+            print("Error: the page text is too big for one Groq request (413). Skip this page.")
+        else:
+            print(f"Error: Groq refused the request ({error.status_code}). Try running again.")
+        print(f"Details: {error}")
+        sys.exit(1)       
 
     # ensure_ascii=False prints characters like the dash "–" normally instead of \u2013
     text = json.dumps(result, indent=2, ensure_ascii=False)
