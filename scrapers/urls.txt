@@ -1,6 +1,5 @@
 # One web address per line. Lines starting with # are ignored.
 https://scholarships.gov.in/
-https://www.buddy4study.com/scholarships
 https://www.myscheme.gov.in/schemes/pmss
 https://pgscholarship.aicte.gov.in/
 https://www.buddy4study.com/page/indic-ai-scholarship-program
