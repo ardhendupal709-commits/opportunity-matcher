@@ -55,7 +55,8 @@ def make_link(page_url, title, scheme_count):
     return f"{page_url}#{slug}"
 
 def clean_buddy4study(text):
-    """Buddy4Study pages: drop the site menu (top) and the 'Featured Scholarships' sidebar (bottom)."""
+    """Buddy4Study pages: drop the site menu (top) and the "Featured Scholarships" sidebar (bottom),
+    and put each scheme's name on the same line as its deadline."""
     lines = text.split("\n")
     for i, line in enumerate(lines[:100]):
         if line.strip() == "SSP Postmetric":
@@ -67,6 +68,14 @@ def clean_buddy4study(text):
         if line.strip() == "Featured Scholarships":
             lines = lines[:i]                   # drop the sidebar and everything after it
             break
+    text = "\n".join(lines)
+    # the date is on the line after "Deadline Date:"; join them so the agent's quote matches
+    text = re.sub(r"Deadline Date:\s*\n\s*", "Deadline Date: ", text)
+    # a scheme block is: name / Eligibility / Deadline Date: ...  Put the name in front of the deadline
+    lines = text.split("\n")
+    for i in range(2, len(lines)):
+        if lines[i].strip().startswith("Deadline Date:") and lines[i - 1].strip() == "Eligibility":
+            lines[i] = lines[i - 2].strip() + " | " + lines[i].strip()
     return "\n".join(lines)
 
 
