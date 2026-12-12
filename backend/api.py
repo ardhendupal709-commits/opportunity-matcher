@@ -4,8 +4,8 @@ from dotenv import load_dotenv
 from fastapi import FastAPI
 
 load_dotenv("../.env")
-SUPABASE_URL = "https://szeqgwosszifgwofdmou.supabase.co"
-PUBLIC_KEY = "sb_publishable_14kX1OZbFmMNJqtYJ565lA_JZYutty3"
+SUPABASE_URL = os.getenv("SUPABASE_URL")
+PUBLIC_KEY = os.getenv("SUPABASE_KEY")
 
 app = FastAPI()
 
