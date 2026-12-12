@@ -90,3 +90,23 @@ CASES += [
              "rules": {"min_cgpa": 7.5}},
      "expected": "CHECK MANUALLY"},
 ]
+
+CASES += [
+    {"name": "age exactly at limit", "profile": {"age": 24},
+     "opp": {"deadline": D, "rules": {"max_age": 24}}, "expected": "ELIGIBLE"},
+    {"name": "experience exactly at maximum", "profile": {"experience_years": 1},
+     "opp": {"deadline": D, "rules": {"max_experience": 1}}, "expected": "ELIGIBLE"},
+    {"name": "CGPA just below minimum", "profile": {"cgpa": 7.4},
+     "opp": {"deadline": D, "rules": {"min_cgpa": 7.5}}, "expected": "NOT ELIGIBLE"},
+    {"name": "year in allowed list", "profile": {"year": 2},
+     "opp": {"deadline": D, "rules": {"years": [2, 3]}}, "expected": "ELIGIBLE"},
+    {"name": "state missing from profile", "profile": {"cgpa": 8.0},
+     "opp": {"deadline": D, "rules": {"states": ["Sample State"]}},
+     "expected": "CHECK MANUALLY"},
+    {"name": "age missing from profile", "profile": {"cgpa": 8.0},
+     "opp": {"deadline": D, "rules": {"max_age": 24}}, "expected": "CHECK MANUALLY"},
+    {"name": "skills missing from profile", "profile": {"cgpa": 8.0},
+     "opp": {"deadline": D, "rules": {"skill": "python"}}, "expected": "CHECK MANUALLY"},
+    {"name": "gender in different capitalisation", "profile": {"gender": "Female"},
+     "opp": {"deadline": D, "rules": {"genders": ["female"]}}, "expected": "ELIGIBLE"},
+]
