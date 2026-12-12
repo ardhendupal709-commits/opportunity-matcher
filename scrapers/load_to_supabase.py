@@ -54,9 +54,27 @@ def make_link(page_url, title, scheme_count):
     slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
     return f"{page_url}#{slug}"
 
+def clean_buddy4study(text):
+    """Buddy4Study pages: drop the site menu (top) and the 'Featured Scholarships' sidebar (bottom)."""
+    lines = text.split("\n")
+    for i, line in enumerate(lines[:100]):
+        if line.strip() == "SSP Postmetric":
+            lines = lines[:1] + lines[i + 1:]   # keep line 1 (page title), drop the menu
+            break
+    else:
+        print("   Note: menu end 'SSP Postmetric' not found, menu kept")
+    for i, line in enumerate(lines):
+        if line.strip() == "Featured Scholarships":
+            lines = lines[:i]                   # drop the sidebar and everything after it
+            break
+    return "\n".join(lines)
+
 
 def extract(text, source):
     """Run the agent. If Groq's per-minute limit is hit, wait and try again."""
+    if "buddy4study" in str(source).lower():
+        text = clean_buddy4study(text)
+    
     for attempt in range(1, 5):
         try:
             return extract_poc.extract_opportunities(text, source)
