@@ -110,3 +110,10 @@ CASES += [
     {"name": "gender in different capitalisation", "profile": {"gender": "Female"},
      "opp": {"deadline": D, "rules": {"genders": ["female"]}}, "expected": "ELIGIBLE"},
 ]
+
+CASES += [
+    {"name": "no skill rule, skills missing from profile", "profile": {"cgpa": 8.0},
+     "opp": {"deadline": D, "rules": {"min_cgpa": 7.5}}, "expected": "ELIGIBLE"},
+]
+
+
