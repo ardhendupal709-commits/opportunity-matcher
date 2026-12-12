@@ -151,7 +151,7 @@ def verified_deadline(title, date_value, quote, page_text, all_names):
     if "verification" in lower_quote or "institute" in lower_quote:
         return reject("the quote mentions institute or verification")
     # "15 th March, 2027" is read like "15 march 2027": no ordinal letters, no commas
-    date_quote = re.sub(r"(\d)\s*(st|nd|rd|th)\b", r"\1", lower_quote).replace(",", "")
+    date_quote = re.sub(r"(\d)\s*(st|nd|rd|th)\b", r"\1", normalize(lower_quote)).replace(",", "")
     # The date must really be written inside the quote, in one of the usual ways
     d = datetime.strptime(date_value, "%Y-%m-%d")
     written = [
