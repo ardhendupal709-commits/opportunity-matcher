@@ -1,8 +1,8 @@
 # Rule-based matcher, version 2.
 # Opportunity fields match the Supabase "opportunities" table
-# (title, category, organization, description, eligibility, deadline, link).
-# "rules" is an extra hand-written dictionary for now, because the real
-# "eligibility" column is free text that a computer can't check directly.
+# (title, category, organization, description, eligibility, deadline, link, rules).
+# "rules" is a JSON column in that table. It holds only the rules the free-text
+# "eligibility" column clearly states, because a computer can't check free text directly.
 from datetime import date
 KNOWN_RULES = {"years", "states", "genders", "min_cgpa", "max_income",
                "max_age", "max_experience", "skill"}
