@@ -18,7 +18,7 @@ def check_match(profile, opp, today=None):
         if note:
             unclear.append("deadline: " + note)
         else:
-            unclear.append("deadline not listed")
+            unclear.append("deadline not listed, please check the official page")
     elif date.fromisoformat(deadline) < today:
         failed.append("deadline passed on " + deadline)
     else:
@@ -26,11 +26,11 @@ def check_match(profile, opp, today=None):
 
     rules = opp.get("rules")
     if not rules:
-        unclear.append("no rules written, read the eligibility text")
+        unclear.append("we couldn't check this automatically, please read the eligibility text")
         rules = {}
     unknown = [k for k in rules if k not in KNOWN_RULES]
     if unknown:
-        unclear.append("unknown rule keys: " + ", ".join(unknown))
+        unclear.append("some rules couldn't be checked: " + ", ".join(unknown))
 
     # Rules where the student's value must be in an allowed list
     for rule, key, label in [("years", "year", "year"),
@@ -39,7 +39,7 @@ def check_match(profile, opp, today=None):
         if rule in rules:
             value = profile.get(key)
             if value is None:
-                unclear.append("student " + label + " not given")
+                unclear.append(label + " is missing from your profile, so we can't check it")
             elif str(value).lower() in [str(v).lower() for v in rules[rule]]:
                 passed.append(label + " fits")
             else:
@@ -55,7 +55,7 @@ def check_match(profile, opp, today=None):
         if rule in rules:
             value = profile.get(key)
             if value is None:
-                unclear.append("student " + label + " not given")
+                unclear.append(label + " is missing from your profile, so we can't check it")
             elif (kind == "min" and value < rules[rule]) or (kind == "max" and value > rules[rule]):
                 failed.append(label + " does not fit")
             else:
@@ -65,7 +65,7 @@ def check_match(profile, opp, today=None):
     if "skill" in rules:
         skills = profile.get("skills")
         if skills is None:
-            unclear.append("student skills not given")
+            unclear.append("skills are missing from your profile, so we can't check the skill rule")
         elif str(rules["skill"]).lower() in [str(s).lower() for s in skills]:
             passed.append("has skill " + rules["skill"])
         else:
