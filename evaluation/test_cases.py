@@ -1,4 +1,5 @@
 # Each case: a student profile, an opportunity, and the status we expect.
+from datetime import date, timedelta
 CASES = [
     {"name": "meets all rules",
      "profile": {"cgpa": 8.0, "family_income": 500000, "year": 3},
@@ -114,6 +115,22 @@ CASES += [
 CASES += [
     {"name": "no skill rule, skills missing from profile", "profile": {"cgpa": 8.0},
      "opp": {"deadline": D, "rules": {"min_cgpa": 7.5}}, "expected": "ELIGIBLE"},
+    {"name": "CGPA missing from profile", "profile": {"age": 22},
+     "opp": {"deadline": D, "rules": {"min_cgpa": 7.5}}, "expected": "CHECK MANUALLY"},
+    {"name": "income missing from profile", "profile": {"cgpa": 8.0},
+     "opp": {"deadline": D, "rules": {"max_income": 800000}}, "expected": "CHECK MANUALLY"},
+    {"name": "year missing from profile", "profile": {"cgpa": 8.0},
+     "opp": {"deadline": D, "rules": {"years": [2, 3]}}, "expected": "CHECK MANUALLY"},
+    {"name": "gender missing from profile", "profile": {"cgpa": 8.0},
+     "opp": {"deadline": D, "rules": {"genders": ["female"]}}, "expected": "CHECK MANUALLY"},
+    {"name": "experience missing from profile", "profile": {"cgpa": 8.0},
+     "opp": {"deadline": D, "rules": {"max_experience": 1}}, "expected": "CHECK MANUALLY"},
+    {"name": "failed rule beats unknown rule key", "profile": {"cgpa": 6.0},
+     "opp": {"deadline": D, "rules": {"min_cgpa": 7.5, "made_up_rule": 1}}, "expected": "NOT ELIGIBLE"},
+    {"name": "deadline is today, still open", "profile": {"cgpa": 8.0},
+     "opp": {"deadline": date.today().isoformat(), "rules": {"min_cgpa": 7.5}}, "expected": "ELIGIBLE"},
+    {"name": "deadline was yesterday, passed", "profile": {"cgpa": 8.0},
+     "opp": {"deadline": (date.today() - timedelta(days=1)).isoformat(), "rules": {"min_cgpa": 7.5}}, "expected": "NOT ELIGIBLE"},
 ]
 
 
