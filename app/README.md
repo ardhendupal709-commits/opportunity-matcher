@@ -20,6 +20,15 @@ Supabase credentials go in your local `.env`, as in `.env.example`. Never commit
 
 A failed rule always wins over an unclear one. The matcher never guesses. When it can't tell, it says CHECK MANUALLY.
 
+### Student profile keys
+The matcher reads these keys from a student profile: `year`, `cgpa`, `skills` (a list), `family_income`, `gender`, `state`, `age`, `experience_years`. A key that is missing gives CHECK MANUALLY for any rule that needs it.
+
+### Deadlines
+If `deadline` is empty, the result is CHECK MANUALLY, and the card shows `deadline_note` if the opportunity has one.
+
+### Live data
+The Streamlit app caches the Supabase rows for 60 seconds. Use the Refresh opportunities button to reload them.
+
 ### The `rules` format
 `rules` is a JSON object in the `opportunities` table. It holds only the rules the eligibility text clearly states.
 
