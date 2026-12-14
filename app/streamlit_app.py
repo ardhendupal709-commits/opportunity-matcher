@@ -60,7 +60,9 @@ st.write(
 )
 
 for status, failed, passed, unclear, opp in results:
-    with st.expander(f"{status} - {show(opp.get('title'))}"):
+    deadline_text = opp.get("deadline") or opp.get("deadline_note") or "deadline not listed"
+    label = f"{status} - {show(opp.get('title'))} ({deadline_text})"
+    with st.expander(label):
         if status == "ELIGIBLE":
             st.success(status)
         elif status == "NOT ELIGIBLE":
