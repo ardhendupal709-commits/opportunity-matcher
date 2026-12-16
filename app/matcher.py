@@ -26,7 +26,10 @@ def check_match(profile, opp, today=None):
 
     rules = opp.get("rules")
     if not rules:
-        unclear.append("we couldn't check this automatically, please read the eligibility text")
+        if (opp.get("eligibility") or "").strip():
+            unclear.append("we couldn't check this automatically, please read the eligibility text")
+        else:
+            unclear.append("no eligibility text was found, please open the link and read the official page")
         rules = {}
     unknown = [k for k in rules if k not in KNOWN_RULES]
     if unknown:
