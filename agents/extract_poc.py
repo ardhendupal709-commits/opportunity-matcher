@@ -93,9 +93,23 @@ CHAR_MAP = str.maketrans({
 })
 
 
+import unicodedata
+
+
 def normalize(text):
-    # Same dash/quote style, one space between words, lowercase, so names can be compared with the page text
-    return " ".join(text.translate(CHAR_MAP).split()).lower()
+    # Same dash/quote style, no invisible characters, one space between words, lowercase,
+    # so names and quotes can be compared with the page text
+    text = unicodedata.normalize("NFKC", text).translate(CHAR_MAP)
+    out = []
+    for ch in text:
+        cat = unicodedata.category(ch)
+        if cat == "Cf":  # invisible formatting characters: drop them
+            continue
+        out.append("-" if cat == "Pd" else ch)  # any kind of dash becomes "-"
+    text = " ".join("".join(out).split()).lower()
+    # Page text puts line breaks around punctuation ("INR 6,00,000" / "."): no space before . , ; : ! ? ) or after (
+    text = re.sub(r"\s+([.,;:!?)\]])", r"\1", text)
+    return re.sub(r"([(\[])\s+", r"\1", text)
 
 
 def clean_text(value):
