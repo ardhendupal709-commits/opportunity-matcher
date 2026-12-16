@@ -106,7 +106,10 @@ def normalize(text):
         if cat == "Cf":  # invisible formatting characters: drop them
             continue
         out.append("-" if cat == "Pd" else ch)  # any kind of dash becomes "-"
-    return " ".join("".join(out).split()).lower()
+    text = " ".join("".join(out).split()).lower()
+    # Page text puts line breaks around punctuation ("INR 6,00,000" / "."): no space before . , ; : ! ? ) or after (
+    text = re.sub(r"\s+([.,;:!?)\]])", r"\1", text)
+    return re.sub(r"([(\[])\s+", r"\1", text)
 
 
 def clean_text(value):
