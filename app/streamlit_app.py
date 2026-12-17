@@ -3,6 +3,8 @@ import streamlit as st
 from matcher import check_match
 from supabase_loader import load_opportunities
 
+st.set_page_config(page_title="Opportunity Matcher", page_icon="🎓", layout="centered")
+
 students = {
     "Student A (3rd year, CGPA 8.0, Python, female, Sample State)": {
         "year": 3, "cgpa": 8.0, "skills": ["python"], "family_income": 500000,
@@ -52,16 +54,17 @@ for opp in opportunities:
 
 results.sort(key=lambda r: ORDER[r[0]])
 
-st.write(
-    f"{len(results)} opportunities: "
-    f"{sum(r[0] == 'ELIGIBLE' for r in results)} eligible, "
-    f"{sum(r[0] == 'CHECK MANUALLY' for r in results)} to check manually, "
-    f"{sum(r[0] == 'NOT ELIGIBLE' for r in results)} not eligible"
-)
+col1, col2, col3 = st.columns(3)
+col1.metric("🟢 Eligible", sum(r[0] == "ELIGIBLE" for r in results))
+col2.metric("🟡 Check manually", sum(r[0] == "CHECK MANUALLY" for r in results))
+col3.metric("🔴 Not eligible", sum(r[0] == "NOT ELIGIBLE" for r in results))
+st.caption(f"{len(results)} opportunities checked")
+st.divider()
 
 for status, failed, passed, unclear, opp in results:
     deadline_text = opp.get("deadline") or opp.get("deadline_note") or "deadline not listed"
-    label = f"{status} - {show(opp.get('title'))} ({deadline_text})"
+    icon = {"ELIGIBLE": "🟢", "CHECK MANUALLY": "🟡", "NOT ELIGIBLE": "🔴"}[status]
+    label = f"{icon} {status} - {show(opp.get('title'))} ({deadline_text})"
     with st.expander(label):
         if status == "ELIGIBLE":
             st.success(status)
