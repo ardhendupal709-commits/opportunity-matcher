@@ -2,6 +2,7 @@ import re
 import json
 import os
 import sys
+import time
 from datetime import datetime
 
 from dotenv import load_dotenv
@@ -64,15 +65,41 @@ Rules:
 10. deadline_note_quote: use it ONLY when deadline is null and the page gives the student last date as a yearly rule with no year, for example "due 30 November every year". Copy that piece WORD FOR WORD from a sentence that names this exact scheme. Never use institute or verification text. Otherwise use null.
 """
 
+def wait_seconds(error):
+    # Seconds to wait before retrying a Groq 429, or None when waiting will not help
+    message = str(error)
+    if "(TPD)" in message or "tokens per day" in message:
+        return None  # daily limit: only a new day helps
+    match = re.search(r"try again in (?:(\d+)m)?([\d.]+)s", message)
+    if not match:
+        return 10  # Groq gave no time: wait a safe 10 seconds
+    seconds = int(match.group(1) or 0) * 60 + float(match.group(2))
+    if seconds > 90:
+        return None  # too long to wait inside one run
+    return seconds + 1  # one extra second as a margin
+
+
+def create_with_wait(**kwargs):
+    # Groq per-minute limit (429): wait the time Groq asks for, then try again (4 tries in total)
+    for attempt in range(1, 5):
+        try:
+            return client.chat.completions.create(**kwargs)
+        except RateLimitError as error:
+            seconds = wait_seconds(error)
+            if seconds is None or attempt == 4:
+                raise
+            print(f"Warning: Groq per-minute limit, waiting {seconds:.0f} seconds (try {attempt} of 4)", file=sys.stderr)
+            time.sleep(seconds)
 
 def ask_model(system_prompt, user_text):
     # Groq sometimes answers 400 "json_validate_failed" (its JSON was broken). Try once more, then give up.
     for attempt in (1, 2):
         try:
-            response = client.chat.completions.create(
+            response = create_with_wait(
                 model=MODEL,
                 response_format={"type": "json_object"},
                 temperature=0,
+                seed=0,
                 messages=[
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_text},
@@ -448,7 +475,7 @@ if __name__ == "__main__":
         sys.exit(1)
     
     except RateLimitError as error:
-        print("Error: the Groq daily limit is used up. Wait a while and try again.")
+        print("Error: the Groq limit is reached (per-minute limit still full after waiting, or the daily limit is used up). Wait a while and try again.")
         print(f"Details: {error}")
         sys.exit(1)
 
