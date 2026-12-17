@@ -15,3 +15,5 @@ title, category, organization, description, eligibility, deadline, deadline_note
 
 Offline tests (no Groq tokens): `python agents/test_rules.py`, `python agents/test_deadline_note.py`
 Real model runs are limited by the Groq daily token limit: run once or twice a day at most.
+The agent sends `temperature=0` and `seed=0` to Groq, so the same page text gives the same answer more often (Groq treats the seed as best effort, not a guarantee).
+If Groq's per-minute token limit (429, TPM) is hit, the agent waits the time Groq asks for and retries, 4 tries in total. For the daily limit (tokens per day) it stops at once. Offline tests for this: `python agents/test_rate_wait.py`, `python agents/test_seed.py`.
