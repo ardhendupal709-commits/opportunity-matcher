@@ -193,21 +193,30 @@ def verified_deadline(title, date_value, quote, page_text, all_names):
     if len(all_names) <= 1:
         if no_ordinals(clean_quote) in no_ordinals(normalize(page_text).replace('"', "")):
             return date_value
-    # Longer names that contain this name, for example the same name plus "(Merit Based Scheme)"
-    longer_names = [normalize(n) for n in all_names if n != title and clean_title in normalize(n)]
-    found_quote = False
-    for line in page_text.splitlines():
-        clean_line = normalize(line).replace('"', "")
-        if clean_quote not in clean_line:
-            continue
-        found_quote = True
-        if len(all_names) > 1:
-            rest = clean_line
-            for longer in longer_names:
-                rest = rest.replace(longer, " ")
-            if clean_title not in rest:
-                continue
-        return date_value
+    # Page as one text: each line cleaned, lines joined by one space; starts[i] = where line i begins
+    lines = [" ".join(normalize(l).replace('"', "").split()) for l in page_text.splitlines()]
+    starts, flat = [], ""
+    for line in lines:
+        starts.append(len(flat))
+        flat += line + " "
+    quote_flat = " ".join(clean_quote.split())
+    title_n = " ".join(clean_title.split())
+    names = {" ".join(normalize(n).split()) for n in all_names} | {title_n}
+    at = flat.find(quote_flat) if quote_flat else -1
+    found_quote = at != -1
+    while at != -1:
+        end = at + len(quote_flat)
+        first = max(i for i, s in enumerate(starts) if s <= at)  # line where the quote starts
+        region = flat[starts[max(0, first - 3)]:end]             # that line and 3 lines above it
+        best = None
+        for n in names:
+            s = region.rfind(n)
+            if n and s != -1 and (best is None or (s, len(n)) > best[0]):
+                best = ((s, len(n)), n)
+        # the closest name before the date (longest wins on a tie) must be this scheme
+        if best is not None and best[1] == title_n:
+            return date_value
+        at = flat.find(quote_flat, at + 1)
     if not found_quote:
         return reject("the quote is not on the page word for word")
     return reject("the quote's line does not name this scheme")
