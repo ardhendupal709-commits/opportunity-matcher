@@ -73,6 +73,7 @@ def ask_model(system_prompt, user_text):
                 model=MODEL,
                 response_format={"type": "json_object"},
                 temperature=0,
+                seed=0,
                 messages=[
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_text},
