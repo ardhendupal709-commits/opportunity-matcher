@@ -134,3 +134,12 @@ CASES += [
 ]
 
 
+
+CASES += [
+    {"name": "no rules, no eligibility text", "profile": {"cgpa": 8.0},
+     "opp": {"deadline": D, "eligibility": ""}, "expected": "CHECK MANUALLY",
+     "expected_note": "no eligibility text was found"},
+    {"name": "no rules, eligibility text present", "profile": {"cgpa": 8.0},
+     "opp": {"deadline": D, "eligibility": "Open to all final-year students."},
+     "expected": "CHECK MANUALLY", "expected_note": "read the eligibility text"},
+]

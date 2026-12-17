@@ -5,8 +5,11 @@ from evaluation.test_cases import CASES
 
 correct = 0
 for case in CASES:
-    status = check_match(case["profile"], case["opp"])[0]
+    status, failed, passed, unclear = check_match(case["profile"], case["opp"])
     ok = status == case["expected"]
+    note = case.get("expected_note")
+    if note:
+        ok = ok and any(note in reason for reason in unclear)
     correct += ok
     print(("PASS" if ok else "FAIL"), "-", case["name"],
           "| expected", case["expected"], "| got", status)
