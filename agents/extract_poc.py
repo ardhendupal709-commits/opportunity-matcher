@@ -119,6 +119,19 @@ def clean_text(value):
         return value.replace("\u2011", "-").strip()
     return None
 
+def clean_title(value):
+    # Same title spelling on every run: any kind of dash becomes "-", invisible characters are dropped,
+    # spaces are tidied. Without this, "2026–27" and "2026-27" would be saved as two different rows
+    # (the database key is link + title)
+    value = unicodedata.normalize("NFKC", value).translate(CHAR_MAP)
+    out = []
+    for ch in value:
+        cat = unicodedata.category(ch)
+        if cat == "Cf":
+            continue
+        out.append("-" if cat == "Pd" else ch)
+    return " ".join("".join(out).split())
+
 def clean_description(value):
     # Same as clean_text, but a description that talks about application status becomes None
     value = clean_text(value)
@@ -379,7 +392,7 @@ def extract_details(name, page_text, source, all_names):
     eligibility = verified_text(data.get("eligibility_quotes"), page_text)
     deadline = verified_deadline(name, data.get("deadline"), data.get("deadline_quote"), page_text, all_names)
     return {
-        "title": name,
+        "title": clean_title(name),
         "category": clean_category(data.get("category")),
         "organization": None,  # the page text does not name who offers a scheme, so left empty for now
         "description": clean_description(verified_text(data.get("description_quotes"), page_text)),
