@@ -357,11 +357,15 @@ def clean_rules(items, eligibility):
         elif key == "years":
             if isinstance(value, list) and value and all(isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 6 for v in value):
                 ok = all(float(v) in nums for v in value) and not NEG.search(q)
-        elif key in ("genders", "states"):
+        elif key == "genders":
+            value = gender_values(value, qo)
+            if value and not NEG.search(q):
+                ok = True
+        elif key == "states":
             if isinstance(value, list) and value and all(isinstance(v, str) and v.strip() for v in value):
                 found = [re.search(r"\b" + re.escape(v.strip()) + r"\b", qo, re.I) for v in value]
                 if all(found) and not NEG.search(q):
-                    value = [v.strip().lower() for v in value] if key == "genders" else [fix_case(m.group(0)) for m in found]
+                    value = [fix_case(m.group(0)) for m in found]
                     ok = True
         elif key == "skill":
             if isinstance(value, str) and value.strip():
@@ -370,6 +374,25 @@ def clean_rules(items, eligibility):
         if ok and key not in out:
             out[key] = value
     return out
+
+GENDER_WORDS = {
+    "female": ("female", "females", "woman", "women", "girl", "girls"),
+    "male": ("male", "males", "man", "men", "boy", "boys"),
+}
+OTHER_GENDER = re.compile(r"transgender|non-binary|third gender", re.I)
+
+def gender_values(value, quote):
+    # Gives ["female"] or ["male"] only if the quote names exactly that one gender; otherwise None
+    if not isinstance(value, list) or not value or OTHER_GENDER.search(quote):
+        return None
+    to_canon = {w: c for c, ws in GENDER_WORDS.items() for w in ws}
+    wanted = set()
+    for v in value:
+        if not isinstance(v, str) or v.strip().lower() not in to_canon:
+            return None
+        wanted.add(to_canon[v.strip().lower()])
+    in_quote = {c for w, c in to_canon.items() if re.search(r"\b" + w + r"\b", quote, re.I)}
+    return sorted(wanted) if wanted == in_quote and len(wanted) == 1 else None
 
 def verified_deadline_note(title, quote, deadline, page_text, all_names):
     # A yearly rule (no year) is kept only if it is on the page and its line names this scheme
