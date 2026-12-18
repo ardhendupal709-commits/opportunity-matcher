@@ -455,9 +455,30 @@ def extract_details(name, page_text, source, all_names):
     }
 
 
+def drop_umbrella_rows(rows):
+    # An "umbrella" row is a general program row with sub-schemes under it, for example
+    # "X 2026-27" next to "X 2026-27 - 10th Passed" and "X 2026-27 - 12th Passed".
+    # It is dropped only if it has no deadline, no deadline_note, no eligibility, no rules AND
+    # its title is the start (ending at a word boundary) of 2 or more other titles on the same page
+    titles = [normalize(r["title"]) for r in rows]
+    kept = []
+    for i, r in enumerate(rows):
+        t = titles[i]
+        empty = not (r["deadline"] or r["deadline_note"] or r["eligibility"] or r["rules"])
+        children = [o for j, o in enumerate(titles)
+                    if j != i and t and len(o) > len(t) and o.startswith(t) and not o[len(t)].isalnum()]
+        if empty and len(children) >= 2:
+            name = r["title"][:60]
+            print(f"Warning: dropped umbrella row '{name}' ({len(children)} sub-schemes on the same page)", file=sys.stderr)
+            continue
+        kept.append(r)
+    return kept
+
+
 def extract_opportunities(page_text, source=None):
     names = find_scheme_names(page_text)
     results = [extract_details(name, page_text, source, names) for name in names]
+    results = drop_umbrella_rows(results)
     # A link shared by several schemes is a general portal link, not a scheme's own link
     links = [r["link"] for r in results if r["link"]]
     for r in results:
