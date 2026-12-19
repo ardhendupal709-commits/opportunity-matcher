@@ -2,6 +2,10 @@ import httpx
 import groq
 import extract_poc
 
+# no real waiting in this test
+waits = []
+extract_poc.time.sleep = lambda s: waits.append(s)
+
 
 class Obj:
     def __init__(self, **kw):
@@ -33,13 +37,13 @@ extract_poc.client = FakeClient([bad("json_validate_failed"), '{"a": 1}'])
 assert extract_poc.ask_model("s", "u") == {"a": 1}
 assert extract_poc.client.calls == 2
 
-# 2. broken JSON twice -> error, exactly 2 calls
-extract_poc.client = FakeClient([bad("json_validate_failed"), bad("json_validate_failed")])
+# 2. broken JSON three times -> error, exactly 3 calls
+extract_poc.client = FakeClient([bad("json_validate_failed"), bad("json_validate_failed"), bad("json_validate_failed")])
 try:
     extract_poc.ask_model("s", "u")
     raise SystemExit("FAIL: expected an error")
 except groq.BadRequestError:
-    assert extract_poc.client.calls == 2
+    assert extract_poc.client.calls == 3
 
 # 3. a different 400 -> no retry, 1 call
 extract_poc.client = FakeClient([bad("model not found")])
@@ -69,3 +73,20 @@ q3 = "Last date by the student 15 th March, 2027"
 assert extract_poc.verified_deadline("PG", "2027-03-15", q3, page2, ["PG"]) == "2027-03-15"  # 15th vs 15 th
 
 print("OK: all API error and date tests passed")
+
+
+# 5. each retry uses a new seed and waits first: seeds 0, 1, 2 and waits 3 s, then 6 s
+seeds = []
+waits.clear()
+steps = [bad("json_validate_failed"), bad("json_validate_failed"), '{"a": 1}']
+def create_recording(**kwargs):
+    seeds.append(kwargs["seed"])
+    step = steps.pop(0)
+    if isinstance(step, Exception):
+        raise step
+    return Obj(choices=[Obj(message=Obj(content=step))])
+extract_poc.client = Obj(chat=Obj(completions=Obj(create=create_recording)))
+assert extract_poc.ask_model("s", "u") == {"a": 1}
+assert seeds == [0, 1, 2], seeds
+assert waits == [3, 6], waits
+print("retry OK")

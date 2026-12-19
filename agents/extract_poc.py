@@ -93,14 +93,14 @@ def create_with_wait(**kwargs):
             time.sleep(seconds)
 
 def ask_model(system_prompt, user_text):
-    # Groq sometimes answers 400 "json_validate_failed" (its JSON was broken). Try once more, then give up.
-    for attempt in (1, 2):
+    # Groq sometimes answers 400 "json_validate_failed" (its JSON was broken). Try up to 3 times (new seed each time), then give up.
+    for attempt in (1, 2, 3):
         try:
             response = create_with_wait(
                 model=MODEL,
                 response_format={"type": "json_object"},
                 temperature=0,
-                seed=0,
+                seed=attempt - 1,
                 messages=[
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_text},
@@ -108,9 +108,10 @@ def ask_model(system_prompt, user_text):
             )
             return json.loads(response.choices[0].message.content)
         except BadRequestError as error:
-            if "json_validate_failed" not in str(error) or attempt == 2:
+            if "json_validate_failed" not in str(error) or attempt == 3:
                 raise
-            print("Warning: Groq returned broken JSON (400), trying once more", file=sys.stderr)
+            print(f"Warning: Groq returned broken JSON (400), trying again (try {attempt + 1} of 3)", file=sys.stderr)
+            time.sleep(3 * attempt)
 
 
 # Different dash and quote characters are treated as the plain ones when comparing text
