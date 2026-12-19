@@ -77,10 +77,12 @@ print("OK: all API error and date tests passed")
 
 # 5. each retry uses a new seed and waits first: seeds 0, 1, 2 and waits 3 s, then 6 s
 seeds = []
+temps = []
 waits.clear()
 steps = [bad("json_validate_failed"), bad("json_validate_failed"), '{"a": 1}']
 def create_recording(**kwargs):
     seeds.append(kwargs["seed"])
+    temps.append(kwargs["temperature"])
     step = steps.pop(0)
     if isinstance(step, Exception):
         raise step
@@ -88,5 +90,6 @@ def create_recording(**kwargs):
 extract_poc.client = Obj(chat=Obj(completions=Obj(create=create_recording)))
 assert extract_poc.ask_model("s", "u") == {"a": 1}
 assert seeds == [0, 1, 2], seeds
+assert temps == [0, 0.3, 0.6], temps
 assert waits == [3, 6], waits
 print("retry OK")

@@ -99,7 +99,7 @@ def ask_model(system_prompt, user_text):
             response = create_with_wait(
                 model=MODEL,
                 response_format={"type": "json_object"},
-                temperature=0,
+                temperature=(0, 0.3, 0.6)[attempt - 1],
                 seed=attempt - 1,
                 messages=[
                     {"role": "system", "content": system_prompt},
