@@ -258,6 +258,17 @@ def verified_deadline(title, date_value, quote, page_text, all_names):
         # the closest name before the date (longest wins on a tie) must be this scheme
         if best is not None and best[1] == title_n:
             return date_value
+        # same group: this name sits before the closest name, joined only by "and", "&", commas, quotes or a (...) bracket
+        if best is not None and best[1] != title_n:
+            t = region.rfind(title_n)
+            inside_longer = any(n != title_n and title_n in n and region.startswith(n, t) for n in names)
+            if t != -1 and not inside_longer and t < best[0][0]:
+                gap = region[t + len(title_n):best[0][0]]
+                gap = re.sub(r"\([^)]*\)", " ", gap)
+                has_link = bool(re.search(r"\band\b|&|,", gap))
+                gap = re.sub(r"\band\b|&", " ", gap)
+                if has_link and not re.sub(r"[\W_]+", "", gap):
+                    return date_value
         at = flat.find(quote_flat, at + 1)
     if not found_quote:
         return reject("the quote is not on the page word for word")
