@@ -44,6 +44,7 @@ Rules:
 7. A website name, portal name, page heading, menu item, or the title of a notification or manual that only repeats the name of a scheme is NOT a new scheme. List the scheme once, with the fullest name that is written as a scheme (for example "POST GRADUATE SCHOLARSHIP SCHEME", not "AICTE PG Scholarship Portal" and not "PG Scholarship 2026-27 Notification").
 8. This rule overrides rule 1: do not list a name that only appears in a menu, "Useful Links", footer or list of manuals, unless the text also says something about that item (for example who can apply, a date, a benefit, or that applications are open). A bare name in a link list is not a scheme. A heading or label above a phone number, email address, help desk text or copyright line is a contact label, not a scheme, even if it is a shortened form of a real scheme's name (for example "PG SCHOLARSHIP" above a help desk phone number).
 9. Contact details do not make a name a scheme. A name that only appears as a heading or label next to a help desk, phone number or email address, or inside a copyright line, is NOT a scheme (for example "PG SCHOLARSHIP" above a help desk phone number). This rule overrides the exceptions in rule 8.
+10. A scheme name with a different year or session (for example 2026-27 and 2025-26) is a DIFFERENT scheme, even when the rest of the name is almost the same. List every year separately, each copied exactly as written. This overrides rule 6.
 """
 
 # Step 2: get the details of ONE scheme
@@ -92,14 +93,14 @@ def create_with_wait(**kwargs):
             time.sleep(seconds)
 
 def ask_model(system_prompt, user_text):
-    # Groq sometimes answers 400 "json_validate_failed" (its JSON was broken). Try once more, then give up.
-    for attempt in (1, 2):
+    # Groq sometimes answers 400 "json_validate_failed" (its JSON was broken). Try up to 3 times (new seed each time), then give up.
+    for attempt in (1, 2, 3):
         try:
             response = create_with_wait(
                 model=MODEL,
                 response_format={"type": "json_object"},
-                temperature=0,
-                seed=0,
+                temperature=(0, 0.3, 0.6)[attempt - 1],
+                seed=attempt - 1,
                 messages=[
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_text},
@@ -107,9 +108,10 @@ def ask_model(system_prompt, user_text):
             )
             return json.loads(response.choices[0].message.content)
         except BadRequestError as error:
-            if "json_validate_failed" not in str(error) or attempt == 2:
+            if "json_validate_failed" not in str(error) or attempt == 3:
                 raise
-            print("Warning: Groq returned broken JSON (400), trying once more", file=sys.stderr)
+            print(f"Warning: Groq returned broken JSON (400), trying again (try {attempt + 1} of 3)", file=sys.stderr)
+            time.sleep(3 * attempt)
 
 
 # Different dash and quote characters are treated as the plain ones when comparing text
@@ -475,9 +477,55 @@ def drop_umbrella_rows(rows):
     return kept
 
 
+CLOSED_MARKERS = ("apply now", "application closed")
+
+def drop_closed_names(names, page_text):
+    # Buddy4Study-style pages end every scheme block with "Apply Now" (open) or "Application Closed".
+    # A name is dropped only if EVERY place it appears is followed (first marker line after it) by
+    # "Application Closed". No markers, any open place, or a name not found line by line: keep it
+    lines = [normalize(line) for line in page_text.splitlines()]
+    kept = []
+    for name in names:
+        target = normalize(name)
+        statuses = []
+        for i, line in enumerate(lines):
+            if target in line:
+                statuses.append(next((l for l in lines[i + 1:] if l in CLOSED_MARKERS), None))
+        if statuses and all(st == "application closed" for st in statuses):
+            print(f"Warning: skipped a closed scheme (page says Application Closed): {name}", file=sys.stderr)
+            continue
+        kept.append(name)
+    return kept
+
+
+def keep_dated_names(names, page_text):
+    # Pages cleaned by clean_buddy4study() have lines "NAME | Deadline Date: DATE", one per scheme.
+    # If the page has such lines, a name is kept only if it is the NAME of one of them: intro
+    # headings and FAQ lines that repeat a scheme name without a date are not schemes of their own.
+    # No such lines on the page (other sites): all names are kept.
+    marker = " | deadline date:"
+    dated = set()
+    for line in page_text.splitlines():
+        line = normalize(line)
+        if marker in line:
+            dated.add(line.split(marker)[0].strip())
+    if not dated:
+        return names
+    kept = []
+    for name in names:
+        if normalize(name) in dated:
+            kept.append(name)
+        else:
+            print(f"Warning: skipped a name with no 'Deadline Date' line on the page: {name}", file=sys.stderr)
+    return kept
+
+
 def extract_opportunities(page_text, source=None):
     names = find_scheme_names(page_text)
-    results = [extract_details(name, page_text, source, names) for name in names]
+    # names with a dated line only: undated intro/FAQ names must not take part in the deadline check
+    dated_names = keep_dated_names(names, page_text)
+    open_names = [n for n in drop_closed_names(names, page_text) if n in dated_names]
+    results = [extract_details(name, page_text, source, dated_names) for name in open_names]
     results = drop_umbrella_rows(results)
     # A link shared by several schemes is a general portal link, not a scheme's own link
     links = [r["link"] for r in results if r["link"]]
