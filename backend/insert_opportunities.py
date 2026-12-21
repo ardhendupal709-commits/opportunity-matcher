@@ -1,5 +1,5 @@
 import os
-from datetime import datetime
+from datetime import date, datetime
 
 import requests
 from dotenv import load_dotenv
@@ -49,6 +49,17 @@ def _clean(row):
     return cleaned, dropped
 
 
+def _skip_reason(cleaned):
+    """Return why a row should not be saved, or None if it is fine."""
+    deadline = cleaned.get("deadline")
+    note = cleaned.get("deadline_note")
+    if not deadline and not note:
+        return "no deadline (looks like an umbrella row)"
+    if deadline and str(deadline) < date.today().isoformat():
+        return f"already closed on {deadline}"
+    return None
+
+
 def save_opportunities(rows):
     """Save a list of scheme dicts. Same link = update, new link = insert."""
     if not URL or not SECRET_KEY:
@@ -64,6 +75,11 @@ def save_opportunities(rows):
             print("Ignored unknown fields:", ", ".join(dropped))
         if not cleaned.get("title") or not cleaned.get("link"):
             print("Skipped (needs a title and a link):", cleaned.get("title") or row)
+            skipped += 1
+            continue
+        reason = _skip_reason(cleaned)
+        if reason:
+            print(f"Skipped ({reason}): {cleaned.get('title')}")
             skipped += 1
             continue
         group = groups.setdefault(tuple(sorted(cleaned)), {})
