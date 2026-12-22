@@ -17,3 +17,12 @@ Offline tests (no Groq tokens): `python agents/test_rules.py`, `python agents/te
 Real model runs are limited by the Groq daily token limit: run once or twice a day at most.
 The agent sends `temperature=0` and `seed=0` to Groq, so the same page text gives the same answer more often (Groq treats the seed as best effort, not a guarantee).
 If Groq's per-minute token limit (429, TPM) is hit, the agent waits the time Groq asks for and retries, 4 tries in total. For the daily limit (tokens per day) it stops at once. Offline tests for this: `python agents/test_rate_wait.py`, `python agents/test_seed.py`.
+
+## How schemes are chosen
+- Pages with `NAME | Deadline Date:` lines: names are read from those lines, with no model call. Other pages: the model lists the names.
+- Schemes marked "Application Closed" are skipped.
+- An empty general program row is dropped when 2 or more sub-schemes sit under it.
+
+Run all offline tests (Git Bash, from the project folder):
+`for f in agents/test_*.py; do echo "== $f"; python "$f" || echo "FAILED: $f"; done`
+Also look for `FAIL` or unexpected values in the output.
