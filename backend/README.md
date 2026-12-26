@@ -33,3 +33,12 @@ Live: https://opportunity-matcher-fe11.onrender.com
 - `GET /opportunities` returns opportunities that haven't expired (Indian time), including those with no deadline
 
 The free server sleeps when idle, so the first request can be slow.
+
+## API
+
+Live: https://opportunity-matcher-fe11.onrender.com
+
+- `GET /` returns `{"status": "ok"}`
+- `GET /opportunities` returns opportunities that haven't expired (Indian time), including those with no deadline
+
+The free server sleeps when idle, so the first request can be slow.
