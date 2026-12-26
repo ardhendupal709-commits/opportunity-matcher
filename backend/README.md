@@ -25,3 +25,11 @@ Keys: `SUPABASE_URL` and `SUPABASE_KEY` live only in each person's local `.env` 
 - `SUPABASE_SECRET_KEY` is the secret key. It can **write** to `opportunities`. Use it only in backend and scraper code, and keep it only in your own local `.env`. Never commit it, paste it in chat, or use it in the app.
 - Check the connection with `python backend/test_insert.py`. Expected results: write 200 or 201, public read 200, public write 401 or 403.
 - If the `supabase` Python library is blocked by Windows ("Application Control policy"), use the REST approach in `backend/test_insert.py` with the `requests` library.
+## API
+
+Live: https://opportunity-matcher-fe11.onrender.com
+
+- `GET /` returns `{"status": "ok"}`
+- `GET /opportunities` returns opportunities that haven't expired (Indian time), including those with no deadline
+
+The free server sleeps when idle, so the first request can be slow.
