@@ -530,9 +530,18 @@ def keep_dated_names(names, page_text):
             print(f"Warning: skipped a name with no 'Deadline Date' line on the page: {name}", file=sys.stderr)
     return kept
 
+def dated_line_names(page_text):
+    # Scheme names taken from "NAME | Deadline Date:" lines, without asking the model
+    names, seen = [], set()
+    for line in page_text.splitlines():
+        parts = re.split(r"\s*\|\s*Deadline Date:", line, maxsplit=1)
+        if len(parts) == 2 and parts[0].strip() and normalize(parts[0]) not in seen:
+            seen.add(normalize(parts[0]))
+            names.append(parts[0].strip())
+    return names
 
 def extract_opportunities(page_text, source=None):
-    names = find_scheme_names(page_text)
+    names = dated_line_names(page_text) or find_scheme_names(page_text)
     # names with a dated line only: undated intro/FAQ names must not take part in the deadline check
     dated_names = keep_dated_names(names, page_text)
     open_names = [n for n in drop_closed_names(names, page_text) if n in dated_names]
