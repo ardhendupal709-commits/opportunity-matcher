@@ -14,8 +14,26 @@ Usage (run from the project folder):
 import re
 import sys
 import time
+import unicodedata   
 from pathlib import Path
 from urllib.parse import urlparse
+
+WAIT_BETWEEN_PAGES = 60  # seconds, keeps us under Groq's per-minute limit
+
+
+def normalize_title(title):
+    """Make the same scheme title come out the same every run."""
+    if not title:
+        return title
+    t = unicodedata.normalize("NFKC", title)
+    t = t.replace("\u2018", "'").replace("\u2019", "'")
+    t = t.replace("\u201c", '"').replace("\u201d", '"')
+    for d in ("\u2013", "\u2014", "\u2212"):
+        t = t.replace(d, "-")
+    t = t.replace("\u25a1", "").replace("\ufffd", "")
+    t = re.sub(r"\s+", " ", t).strip()
+    t = re.sub(r"\s*\([A-Z]{2,10}\)$", "", t).strip()
+    return t
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))             # lets us import backend.insert_opportunities
@@ -135,9 +153,9 @@ def main():
 
         for row in rows:
             row["source"] = site_name(page_url)
+            row["title"] = normalize_title(row.get("title") or "")
             if not row.get("link"):
-                row["link"] = make_link(page_url, row.get("title") or "", len(rows))
-
+                row["link"] = make_link(page_url, row["title"], len(rows))
         links = [row["link"] for row in rows]
         if len(set(links)) != len(links):
             print("   WARNING: two schemes got the same link, one would overwrite the other")
