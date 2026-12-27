@@ -540,8 +540,18 @@ def dated_line_names(page_text):
             names.append(parts[0].strip())
     return names
 
+def drop_duplicate_names(names):
+    # One scheme written two ways: keep one name (the longest)
+    names = [n for n in names if not normalize(n).endswith("notification")] or names
+    best = {}
+    for n in names:
+        key = re.sub(r"\bprime minister(?:'s)?\b", "pm", normalize(n))
+        if key not in best or len(n) > len(best[key]):
+            best[key] = n
+    return [n for n in names if n in best.values()]
+
 def extract_opportunities(page_text, source=None):
-    names = dated_line_names(page_text) or find_scheme_names(page_text)
+    names = drop_duplicate_names(dated_line_names(page_text) or find_scheme_names(page_text))
     # names with a dated line only: undated intro/FAQ names must not take part in the deadline check
     dated_names = keep_dated_names(names, page_text)
     open_names = [n for n in drop_closed_names(names, page_text) if n in dated_names]
