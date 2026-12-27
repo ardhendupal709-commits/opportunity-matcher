@@ -541,14 +541,26 @@ def dated_line_names(page_text):
     return names
 
 def drop_duplicate_names(names):
-    # One scheme written two ways: keep one name (the longest)
+    # One scheme written two ways: keep one name (the longest). Different years stay separate
     names = [n for n in names if not normalize(n).endswith("notification")] or names
-    best = {}
+    year = r"\b20\d\d(?:-\d\d)?\b"
+    groups = {}
     for n in names:
         key = re.sub(r"\bprime minister(?:'s)?\b", "pm", normalize(n))
-        if key not in best or len(n) > len(best[key]):
-            best[key] = n
-    return [n for n in names if n in best.values()]
+        key = re.sub(r"\bpg\b|\bpostgraduate\b", "post graduate", key)
+        base = " ".join(re.sub(year, " ", key).split())
+        base = re.sub(r" scheme$", "", base)
+        groups.setdefault(base, []).append((n, tuple(re.findall(year, key))))
+    keep = set()
+    for group in groups.values():
+        one_year = len({y for _, y in group if y}) <= 1
+        best = {}
+        for n, y in group:
+            slot = () if one_year else y
+            if slot not in best or len(n) > len(best[slot]):
+                best[slot] = n
+        keep.update(best.values())
+    return [n for n in names if n in keep]
 
 def extract_opportunities(page_text, source=None):
     names = drop_duplicate_names(dated_line_names(page_text) or find_scheme_names(page_text))
