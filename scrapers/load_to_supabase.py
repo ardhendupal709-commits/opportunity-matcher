@@ -14,7 +14,8 @@ Usage (run from the project folder):
 import re
 import sys
 import time
-import unicodedata   
+import unicodedata 
+from datetime import date  
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -63,12 +64,8 @@ def site_name(url):
     return urlparse(url).netloc.replace("www.", "")
 
 
-def make_link(page_url, title, scheme_count):
-    """One scheme on the page: the page URL itself.
-    Several schemes on the page: page URL + #title-words, so every link is different.
-    (Change only this function if the team decides on a different link rule.)"""
-    if scheme_count == 1:
-        return page_url
+def make_link(page_url, title):
+    """Page URL + #title-words, so a scheme gets the same link on every run."""
     slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
     return f"{page_url}#{slug}"
 
@@ -150,12 +147,28 @@ def main():
         if not rows:
             print("   No schemes found on this page")
             continue
-
+        today = date.today().isoformat()
+        kept = []
         for row in rows:
             row["source"] = site_name(page_url)
             row["title"] = normalize_title(row.get("title") or "")
+            deadline = row.get("deadline")
+
+            if len(rows) > 1 and not deadline and not row.get("deadline_note"):
+                print(f"   Skipped (no deadline): {row['title'][:70]}")
+                continue
+            if deadline and str(deadline) < today:
+                print(f"   Skipped (closed {deadline}): {row['title'][:70]}")
+                continue
+
             if not row.get("link"):
-                row["link"] = make_link(page_url, row["title"], len(rows))
+                row["link"] = make_link(page_url, row["title"])
+            kept.append(row)
+
+        rows = kept
+        if not rows:
+            print("   Nothing left to save on this page")
+            continue
         links = [row["link"] for row in rows]
         if len(set(links)) != len(links):
             print("   WARNING: two schemes got the same link, one would overwrite the other")
