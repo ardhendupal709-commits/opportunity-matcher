@@ -86,6 +86,7 @@ def clean_buddy4study(text):
     text = "\n".join(lines)
     # the date is on the line after "Deadline Date:"; join them so the agent's quote matches
     text = re.sub(r"Deadline Date:\s*\n\s*", "Deadline Date: ", text)
+    text = re.sub(r"Deadline:\s*\n\s*", "Deadline: ", text)   # <-- ADD THIS LINE
     # a scheme block is: name / Eligibility / Deadline Date: ...  Put the name in front of the deadline
     lines = text.split("\n")
     for i in range(2, len(lines)):
