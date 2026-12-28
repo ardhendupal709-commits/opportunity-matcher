@@ -92,15 +92,15 @@ def create_with_wait(**kwargs):
             print(f"Warning: Groq per-minute limit, waiting {seconds:.0f} seconds (try {attempt} of 4)", file=sys.stderr)
             time.sleep(seconds)
 
-def ask_model(system_prompt, user_text):
+def ask_model(system_prompt, user_text, extra=0):
     # Groq sometimes answers 400 "json_validate_failed" (its JSON was broken). Try up to 3 times (new seed each time), then give up.
     for attempt in (1, 2, 3):
         try:
             response = create_with_wait(
                 model=MODEL,
                 response_format={"type": "json_object"},
-                temperature=(0, 0.3, 0.6)[attempt - 1],
-                seed=attempt - 1,
+                temperature=max((0, 0.3, 0.6)[attempt - 1], 0.3 if extra else 0),
+                seed=extra + attempt - 1,
                 messages=[
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_text},
@@ -309,23 +309,27 @@ def verified_link(value, page_text):
         return None
     return value
 
-
 def find_scheme_names(page_text):
-    data = ask_model(NAMES_PROMPT, page_text)
-    names = data.get("names", []) if isinstance(data, dict) else []
     clean_page = normalize(page_text)
-    result = []
-    for name in names:
-        if not isinstance(name, str) or not name.strip():
-            continue
-        # Safety check: the name must really be in the page text
-        if normalize(name) not in clean_page:
-            print(f"Warning: skipped a name that is not in the text: {name}", file=sys.stderr)
-            continue
-        if normalize(name) in [normalize(r) for r in result]:
-            continue
-        result.append(name)
-    return result
+    for extra in (0, 3):  # an empty result is asked once more, with a new seed
+        data = ask_model(NAMES_PROMPT, page_text, extra)
+        names = data.get("names", []) if isinstance(data, dict) else []
+        result = []
+        for name in names:
+            if not isinstance(name, str) or not name.strip():
+                continue
+            # Safety check: the name must really be in the page text
+            if normalize(name) not in clean_page:
+                print(f"Warning: skipped a name that is not in the text: {name}", file=sys.stderr)
+                continue
+            if normalize(name) in [normalize(r) for r in result]:
+                continue
+            result.append(name)
+        if result:
+            return result
+        if extra == 0:
+            print("Warning: no scheme names found, asking once more", file=sys.stderr)
+    return []
 
 
 def fix_case(text):
@@ -451,6 +455,14 @@ def extract_details(name, page_text, source, all_names):
     data = ask_model(DETAILS_PROMPT, user_text)
     if not isinstance(data, dict):
         data = {}
+    # One-scheme page that says "last date", but the model gave no date: ask once more, take only the date
+    if (len(all_names) <= 1 and not data.get("deadline") and not data.get("deadline_note_quote")
+            and "last date" in normalize(page_text)):
+        print(f"Warning: no deadline for '{name[:40]}', asking once more", file=sys.stderr)
+        again = ask_model(DETAILS_PROMPT, user_text, 3)
+        if isinstance(again, dict):
+            data["deadline"] = again.get("deadline")
+            data["deadline_quote"] = again.get("deadline_quote")
     # Same keys, in the same order, as the columns of the "opportunities" table
     eligibility = verified_text(data.get("eligibility_quotes"), page_text)
     deadline = verified_deadline(name, data.get("deadline"), data.get("deadline_quote"), page_text, all_names)
