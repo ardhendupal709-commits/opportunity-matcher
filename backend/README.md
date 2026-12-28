@@ -27,7 +27,7 @@ Keys: `SUPABASE_URL` and `SUPABASE_KEY` live only in each person's local `.env` 
 - If the `supabase` Python library is blocked by Windows ("Application Control policy"), use the REST approach in `backend/test_insert.py` with the `requests` library.
 ## API
 
-Live: https://opportunity-matcher-fe11.onrender.com
+Live: https://opportunity-matcher-svhx.onrender.com
 
 - `GET /` returns `{"status": "ok"}`
 - `GET /opportunities` returns opportunities that haven't expired (Indian time), including those with no deadline
