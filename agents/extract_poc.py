@@ -455,6 +455,14 @@ def extract_details(name, page_text, source, all_names):
     data = ask_model(DETAILS_PROMPT, user_text)
     if not isinstance(data, dict):
         data = {}
+    # One-scheme page that says "last date", but the model gave no date: ask once more, take only the date
+    if (len(all_names) <= 1 and not data.get("deadline") and not data.get("deadline_note_quote")
+            and "last date" in normalize(page_text)):
+        print(f"Warning: no deadline for '{name[:40]}', asking once more", file=sys.stderr)
+        again = ask_model(DETAILS_PROMPT, user_text, 3)
+        if isinstance(again, dict):
+            data["deadline"] = again.get("deadline")
+            data["deadline_quote"] = again.get("deadline_quote")
     # Same keys, in the same order, as the columns of the "opportunities" table
     eligibility = verified_text(data.get("eligibility_quotes"), page_text)
     deadline = verified_deadline(name, data.get("deadline"), data.get("deadline_quote"), page_text, all_names)
